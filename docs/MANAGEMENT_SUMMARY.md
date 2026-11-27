@@ -133,7 +133,6 @@ AES-256-GCM pro Datenfeld (frischer IV + Salt pro Verschlüsselung)
 
 | Feature | Status |
 |---|---|
-| Stripe Payment Workflow | Deaktiviert |
 | xPub / yPub / zPub Blockchain Lookup | Deaktiviert |
 | Standard Login (Spaceship) | Deaktiviert |
 

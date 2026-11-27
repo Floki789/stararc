@@ -19,17 +19,18 @@
 2. Stelle sicher, dass du im **LIVE-Modus** bist (Toggle oben rechts)
 
 ### Erstelle die Products & Prices
-Für jeden Plan (Spark, Core, Apex):
+Für jeden Plan (Spark, Nova, Galaxy, Apex):
 
 1. **Navigiere zu**: Products → Create product
 2. **Produktdetails:**
    - Name: `Stararc [Plan Name]` (z.B. "Stararc Spark Plan")
    - Description: Beschreibung des Plans
    
-3. **Pricing:**
-   - Spark: $9.00 USD / month (recurring)
-   - Core: $29.00 USD / month (recurring)
-   - Apex: $199.00 USD / month (recurring)
+3. **Pricing (yearly, siehe stripeService.ts):**
+   - Spark: $90.00 USD / Jahr
+   - Nova: $190.00 USD / Jahr
+   - Galaxy: $390.00 USD / Jahr
+   - Apex: siehe `STRIPE_PRICE_APEX_YEARLY`
 
 4. **Nach dem Erstellen:**
    - Kopiere die **Price ID** (beginnt mit `price_...`)
@@ -38,7 +39,8 @@ Für jeden Plan (Spark, Core, Apex):
 ### Beispiel Price IDs (müssen durch deine ersetzt werden):
 ```
 Spark Live:  price_XXXXXXXXXXXXX (ersetze diesen Wert)
-Core Live:   price_YYYYYYYYYYYYY (ersetze diesen Wert)
+Nova Live:   price_YYYYYYYYYYYYY (ersetze diesen Wert)
+Galaxy Live: price_WWWWWWWWWWWWW (ersetze diesen Wert)
 Apex Live:   price_ZZZZZZZZZZZZZ (ersetze diesen Wert)
 ```
 

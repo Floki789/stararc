@@ -7,7 +7,6 @@ import { UserEncryptionService } from '../services/userEncryptionService';
 import { pool } from '../database/connection';
 import { authMiddleware } from '../middleware/auth';
 import * as crypto from 'crypto';
-import { InvitationError } from '../services/invitationService';
 import { verifyTurnstileToken } from '../utils/turnstile';
 import { requireInvitationAdmin } from '../middleware/invitationAdmin';
 
@@ -34,8 +33,6 @@ const registerLimiter = rateLimit({
 
 // Validation rules
 const registerValidation = [
-  body('invitationCode').isString().trim().isLength({ min: 1, max: 100 })
-    .withMessage('A valid invitation is required'),
   body('email')
     .isEmail()
     .normalizeEmail()
@@ -122,7 +119,7 @@ router.post('/register', registerLimiter, registerValidation, async (req: Reques
       dek,           // Raw DEK (used once to create wrapped_dek_server, then discarded)
       wrapped_dek,   // DEK wrapped with user's password-derived KEK
       dek_salt       // Salt for password key derivation
-    }, req.body.invitationCode);
+    });
 
     // Send email verification
     try {
@@ -172,9 +169,6 @@ router.post('/register', registerLimiter, registerValidation, async (req: Reques
       });
     }
   } catch (error: any) {
-    if (error instanceof InvitationError) {
-      return res.status(403).json({ error: 'Einladung ungültig, abgelaufen oder gesperrt. Bitte prüfe Code und E-Mail-Adresse.', code: 'INVITATION_INVALID' });
-    }
     console.error('Registration error:', error);
     console.error('Error details:', {
       message: error.message,
