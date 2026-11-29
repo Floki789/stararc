@@ -2,14 +2,16 @@
 
 ## Übersicht
 
-StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlüsselung (CSE):
+> **Hinweis:** Im aktuellen Onboarding wird ausschliesslich **Zero-Knowledge (Privacy Login)** angeboten. Der Code für Standard Login bleibt nur aus Kompatibilitätsgründen für bestehende Legacy-Accounts erhalten.
 
-| Aspekt | Standard Login | Zero-Knowledge (ZK) |
+StarArc/Spaceship unterstützt technisch zwei Login-Methoden mit Client-seitiger Verschlüsselung (CSE):
+
+| Aspekt | Standard Login *(deaktiviert)* | Zero-Knowledge (ZK / Privacy Login) |
 |--------|---------------|---------------------|
 | Passwort | 1x (StarArc = Spaceship) | 2x (unterschiedlich möglich) |
 | Server kennt DEK? | Ja (wrapped_dek_server) | Nein (niemals) |
 | Admin Password Reset | ✅ Möglich | ❌ Unmöglich |
-| User Self-Recovery | ❌ | ✅ Mit 12 Passphrasen |
+| User Self-Recovery | ❌ | ✅ Mit 6 BIP39-Wörtern |
 | Cross-App Login | Seamless (kein 2. Passwort) | Password-Prompt |
 
 ---
@@ -28,7 +30,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 │                    STANDARD LOGIN                           │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
-│  Password ──► PBKDF2(100k) ──► KEK (Key Encryption Key)    │
+│  Password ──► PBKDF2(600k) ──► KEK (Key Encryption Key)    │
 │                    │                                        │
 │                    ▼                                        │
 │              ┌─────────┐                                    │
@@ -111,7 +113,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 - Separates Spaceship-Passwort möglich
 - Server hat **niemals** Zugriff auf das DEK
 - Nur User kann Daten entschlüsseln
-- Recovery nur mit 12 Passphrasen möglich
+- Recovery nur mit 6 BIP39-Wörtern möglich
 
 ### Kryptographische Komponenten
 
@@ -133,7 +135,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 │   (User KEK)     (Recovery KEK)                            │
 │                         ▲                                   │
 │                         │                                   │
-│  12 Passphrasen ──► PBKDF2 ──► Recovery KEK                │
+│  6 BIP39-Wörter ──► PBKDF2 ──► Recovery KEK                │
 │                                                             │
 │  ❌ KEIN wrapped_dek_server (Server sieht DEK nie!)        │
 │                                                             │
@@ -149,6 +151,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 | `dek_salt` | Salt für User-KEK Ableitung |
 | `recovery_salt` | Salt für Recovery-KEK Ableitung |
 | `recovery_key_hash` | SHA-256 Hash des Recovery-Keys (zur Verifikation) |
+| `encrypted_recovery_phrase` | 6-Wort-Phrase clientseitig mit DEK verschlüsselt (zum Anzeigen im Dashboard) |
 | `login_method_selected` | `'password_zk'` |
 | `wrapped_dek_server` | **NULL** (by design!) |
 
@@ -159,16 +162,17 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 2. Client generiert:
    - DEK: crypto.getRandomValues(32 bytes)
    - dek_salt: crypto.getRandomValues(32 bytes)
-   - 12 Passphrasen aus Wortliste (BIP39-ähnlich)
+   - 6 BIP39-Wörter aus der 2048-Wort-Liste (~66 Bit Entropie)
    - recovery_salt: crypto.getRandomValues(32 bytes)
 3. Client berechnet:
-   - user_kek: PBKDF2(password, dek_salt)
-   - recovery_key: PBKDF2(passphrasen.join(' '), recovery_salt)
-   - recovery_key_hash: SHA-256(recovery_key)
+   - user_kek: PBKDF2(password, dek_salt, 600000)
+   - recovery_key: PBKDF2(words.join(' '), recovery_salt, 600000)
+   - recovery_key_hash: SHA-256(words.join(' '))
    - wrapped_dek: AES-GCM(DEK, user_kek)
    - wrapped_dek_recovery: AES-GCM(DEK, recovery_key)
-4. Client zeigt 12 Passphrasen an (User muss aufschreiben!)
-5. Client sendet an Server: wrapped_dek, wrapped_dek_recovery, dek_salt, recovery_salt, recovery_key_hash
+   - encrypted_recovery_phrase: AES-GCM(words.join(' '), DEK)
+4. Client zeigt 6 BIP39-Wörter an (User muss aufschreiben!)
+5. Client sendet an Server: wrapped_dek, wrapped_dek_recovery, dek_salt, recovery_salt, recovery_key_hash, encrypted_recovery_phrase
 6. Server speichert alles OHNE das raw DEK je zu sehen
 ```
 
@@ -197,7 +201,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 
 ```
 1. User klickt "Forgot Password"
-2. User gibt 12 Passphrasen ein
+2. User gibt 6 BIP39-Wörter ein
 3. Client berechnet:
    - recovery_key: PBKDF2(passphrasen.join(' '), recovery_salt)
    - verification: SHA-256(recovery_key)
@@ -262,7 +266,7 @@ StarArc/Spaceship unterstützt zwei Login-Methoden mit Client-seitiger Verschlü
 | Data Encryption | AES-256-GCM | 96-bit IV, 128-bit Auth Tag |
 | Hashing | SHA-256 | 256-bit Output |
 | Salt/IV Generation | crypto.getRandomValues | 32 bytes (Salt), 12 bytes (IV) |
-| Passphrase Generation | BIP39-ähnlich | 12 Wörter aus 2048-Wort-Liste |
+| Passphrase Generation | BIP39 | 6 Wörter aus 2048-Wort-Liste (~66 Bit Entropie) |
 | Server KEK | PBKDF2 | SHA-256, 100.000 Iterationen (starkes Secret) |
 
 ---
@@ -279,9 +283,10 @@ login_method_selected VARCHAR, -- 'standard' oder 'password_zk'
 wrapped_dek_server TEXT,       -- DEK verschlüsselt mit Server-KEK
 
 -- Nur Zero-Knowledge
-wrapped_dek_recovery TEXT,     -- DEK verschlüsselt mit Recovery-KEK
-recovery_salt TEXT,            -- Salt für Recovery-KEK
-recovery_key_hash VARCHAR(64)  -- SHA-256 Hash zur Verifikation
+wrapped_dek_recovery TEXT,      -- DEK verschlüsselt mit Recovery-KEK
+recovery_salt TEXT,             -- Salt für Recovery-KEK
+recovery_key_hash VARCHAR(64),  -- SHA-256 Hash zur Verifikation
+encrypted_recovery_phrase TEXT  -- Recovery-Phrase verschlüsselt mit DEK
 ```
 
 ---
@@ -290,6 +295,6 @@ recovery_key_hash VARCHAR(64)  -- SHA-256 Hash zur Verifikation
 
 1. **DEK bleibt immer gleich** - nur die Verpackung (wrapped_dek) ändert sich bei Password Reset
 2. **Server speichert nie das raw DEK** für ZK-User
-3. **12 Passphrasen sind kritisch** - User muss sie sicher aufbewahren
+3. **6 BIP39-Wörter sind kritisch** - User muss sie sicher aufbewahren
 4. **Cross-App DEK Transport** verwendet temporären Schlüssel (temp_key) für zusätzliche Sicherheit
 5. **SESSION_SECRET** und **SERVER_SECRET** müssen sicher verwahrt werden (Vault/Secrets Manager)

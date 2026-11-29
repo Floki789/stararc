@@ -19,8 +19,9 @@ All findings from the initial review (KRIT-01/02, HOCH-01/02/03, MITT-01/02/03/0
 - Web Crypto API (`crypto.subtle`) — browser-native, no JS crypto libraries
 - Stripe webhook signature verification correctly implemented
 - All secrets via environment variables (no hardcoded secrets)
-- Zod validation used for input
-- Custom JWT auth with BCrypt (12 rounds) password hashing
+- `express-validator` used for input validation
+- `helmet` CSP headers, `express-rate-limit`, and Cloudflare Turnstile on signup
+- Custom JWT auth with BCrypt (12 rounds) password hashing + TOTP 2FA (`speakeasy`)
 - DEK stored only in sessionStorage (dies with tab close)
 - 4-hour hard session timeout with activity monitoring
 - Dual encryption (user + admin copies) for PII in StarArc

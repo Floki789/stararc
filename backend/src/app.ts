@@ -10,7 +10,6 @@ import path from 'path';
 // Import routes
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
-import subscriptionRoutes from './routes/subscriptions';
 import stripeRoutes from './routes/stripe';
 import twoFactorRoutes from './routes/twoFactor';
 import publicRoutes from './routes/public';
@@ -143,7 +142,6 @@ app.get('/health', (req, res) => {
 // API routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/stripe', stripeRoutes);
 app.use('/api/2fa', twoFactorRoutes);
 app.use('/api/public', publicRoutes);

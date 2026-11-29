@@ -5,16 +5,6 @@ import { authMiddleware } from '../middleware/auth';
 
 const router = Router();
 
-// GET /api/users/profile
-router.get('/profile', (req: Request, res: Response) => {
-  res.json({ message: 'Get user profile endpoint - coming soon' });
-});
-
-// PUT /api/users/profile
-router.put('/profile', (req: Request, res: Response) => {
-  res.json({ message: 'Update user profile endpoint - coming soon' });
-});
-
 // PUT /api/users/language - Update user language preference
 router.put('/language',
   authMiddleware,
@@ -58,10 +48,5 @@ router.put('/language',
     }
   }
 );
-
-// DELETE /api/users/account
-router.delete('/account', (req: Request, res: Response) => {
-  res.json({ message: 'Delete user account endpoint - coming soon' });
-});
 
 export default router;

@@ -8,7 +8,6 @@ import { pool } from '../database/connection';
 import { authMiddleware } from '../middleware/auth';
 import * as crypto from 'crypto';
 import { verifyTurnstileToken } from '../utils/turnstile';
-import { requireInvitationAdmin } from '../middleware/invitationAdmin';
 
 const router = Router();
 const authService = new AuthService(pool);
@@ -814,39 +813,6 @@ router.post('/create-spaceship-access', authMiddleware, async (req: Request, res
   }
 });
 
-// GET /api/auth/debug-user-plan - Debug endpoint to check user subscription plan
-router.get('/debug-user-plan', authMiddleware, async (req: Request, res: Response): Promise<any> => {
-  if (process.env.NODE_ENV !== 'development') {
-    return res.status(404).json({ error: 'Not found' });
-  }
-  try {
-    const user = (req as any).user;
-    
-    // Get user with subscription plan (direct query)
-    const userWithPlan = await pool.query(
-      'SELECT id, admin_encrypted_email, subscription_plan FROM users WHERE id = $1',
-      [user.id]
-    );
-    
-    res.json({
-      authMiddlewareUser: user,
-      directQueryUser: userWithPlan.rows[0] || null
-    });
-  } catch (error: any) {
-    console.error('Debug user plan error:', error);
-    res.status(500).json({ error: 'Failed to debug user plan' });
-  }
-});
-
-// GET /api/auth/test-frontend-connection - Test if frontend is connecting to right backend
-router.get('/test-frontend-connection', (req: Request, res: Response) => {
-  res.json({
-    message: 'Frontend connected to TypeScript backend',
-    timestamp: new Date().toISOString(),
-    pid: process.pid
-  });
-});
-
 // POST /api/auth/mark-spaceship-integrated
 router.post('/mark-spaceship-integrated', authMiddleware, async (req: Request, res: Response): Promise<any> => {
   try {
@@ -1445,8 +1411,7 @@ async function createSpaceshipUser({ authKey, subscriptionPlan, parentUserId, la
 // ================================================================
 
 // Create a new ApexChild (managed client) for Apex subscription users
-// During invitation-only access, ordinary Apex users cannot create additional accounts.
-router.post('/create-apex-client', authMiddleware, requireInvitationAdmin, [
+router.post('/create-apex-client', authMiddleware, [
   body('clientName')
     .trim()
     .isLength({ min: 2, max: 100 })

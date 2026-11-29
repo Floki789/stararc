@@ -63,7 +63,7 @@ Base64(salt[32] || IV[12] || ciphertext || authTag[16])
 
 ## 4. Two Authentication Modes
 
-### 4a. Standard Login
+### 4a. Standard Login *(Legacy — deactivated in onboarding UI)*
 
 ```
 Registration:

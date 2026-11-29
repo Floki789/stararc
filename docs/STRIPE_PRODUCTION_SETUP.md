@@ -75,10 +75,16 @@ heroku config:set STRIPE_MODE=live -a stararc-app
 heroku config:set STRIPE_SECRET_KEY=sk_live_XXXXXXXXXXXXXXXX -a stararc-app
 heroku config:set STRIPE_WEBHOOK_SECRET=whsec_YYYYYYYYYYYYYYY -a stararc-app
 
-# Live Price IDs für die 3 Plans
-heroku config:set STRIPE_PRICE_SPARK_LIVE=price_AAAAAAAAAAA -a stararc-app
-heroku config:set STRIPE_PRICE_CORE_LIVE=price_BBBBBBBBBBB -a stararc-app
-heroku config:set STRIPE_PRICE_APEX_LIVE=price_CCCCCCCCCCC -a stararc-app
+# Live Price IDs (yearly — siehe backend/src/services/stripeService.ts)
+heroku config:set STRIPE_PRICE_SPARK_YEARLY=price_AAAAAAAAAAA -a stararc-app
+heroku config:set STRIPE_PRICE_NOVA_YEARLY=price_BBBBBBBBBBB -a stararc-app
+heroku config:set STRIPE_PRICE_GALAXY_YEARLY=price_CCCCCCCCCCC -a stararc-app
+heroku config:set STRIPE_PRICE_APEX_YEARLY=price_DDDDDDDDDDD -a stararc-app
+
+# Optional: Launch-Special (50% Rabatt) & Genesis One-Time Price IDs
+heroku config:set STRIPE_NOVA_LAUNCH_PRICE_ID_LIVE=price_EEEEEEEEEEE -a stararc-app
+heroku config:set STRIPE_GALAXY_LAUNCH_PRICE_ID_LIVE=price_FFFFFFFFFFF -a stararc-app
+heroku config:set STRIPE_GENESIS_PRICE_ID_LIVE=price_GGGGGGGGGGG -a stararc-app
 ```
 
 ## Schritt 4: Migration ausführen

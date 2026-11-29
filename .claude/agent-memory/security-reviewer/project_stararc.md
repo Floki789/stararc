@@ -4,50 +4,52 @@ description: Tech stack, architecture, and security-relevant components of the s
 type: project
 ---
 
-stararc is a two-app SaaS platform for financial planning with client-side encryption (confirmed via source code analysis, March 2026):
+stararc is a two-app SaaS platform for financial planning with client-side encryption (verified against source code, November 2026):
 
 ## Architecture
 
-- **StarArc** (`stararc.one`) — Auth, onboarding, subscriptions, user management
-- **Spaceship** (`spaceship.stararc.one`) — Financial planning app with all user data
-- **Cross-app communication:** JWT with CROSS_APP_JWT_SECRET (5-min expiry)
+- **StarArc** (`stararc.one`) — Marketing, auth, onboarding, Stripe subscriptions, 2FA, Apex client management
+- **Spaceship** (`spaceship.stararc.one`) — Financial planning app with all encrypted user financial data
+- **Cross-app communication:** JWT with `CROSS_APP_JWT_SECRET` (5-min expiry)
 
-## Tech Stack
+## Tech Stack (StarArc)
 
-- **Frontend:** React 18+ with Vite, TypeScript, Tailwind CSS
+- **Frontend:** React 18 with Vite, TypeScript, Tailwind CSS, Framer Motion, React Router v6
 - **Backend:** Express.js (Node.js), TypeScript
 - **Database:** PostgreSQL (separate instances per app, Heroku EU Ireland)
-- **Auth:** Custom JWT-based auth with BCrypt password hashing, role-based access
-- **Payments:** Stripe with webhook signature verification
-- **Email:** Resend
-- **UI Libraries:** Tailwind CSS, lucide-react, Radix UI components
-- **Validation:** Zod
+- **Auth:** Custom JWT-based auth with BCrypt password hashing, TOTP 2FA (`speakeasy` + `qrcode`), Cloudflare Turnstile on signup
+- **Payments:** Stripe Checkout, Customer Portal, and webhooks with signature verification
+- **Email & Marketing:** Nodemailer via Hostpoint SMTP (Ethereal in dev); Brevo double-opt-in newsletter
+- **UI Libraries:** Tailwind CSS, `lucide-react`, `@heroicons/react`, `framer-motion`, `react-hot-toast`
+- **Validation:** `express-validator`
 - **Crypto:** Web Crypto API (`crypto.subtle`), no external crypto libraries
-- **i18n:** Custom i18n with en.json / de.json locale files
+- **i18n:** Custom `LanguageContext` with `de.json` / `en.json` locale files
 
 ## Security Architecture
 
 - **Encryption:** AES-256-GCM field-level encryption with KEK/DEK envelope encryption
-- **KDF:** PBKDF2-SHA-256, 600,000 iterations (matches Bitwarden 2024 standard)
-- **Two auth modes:** Standard (server can decrypt) and Zero-Knowledge/Sovereignty (server is blind proxy)
-- **Recovery:** 6 BIP39 words (~66 bits entropy) for ZK mode
-- **Session:** DEK in sessionStorage only, 4-hour hard timeout
+- **KDF:** PBKDF2-SHA-256, 600,000 iterations (matches OWASP 2024 / Bitwarden standard)
+- **Active auth mode:** Zero-Knowledge / Privacy Login (`password_zk`) is the only mode offered in onboarding UI (`AuthMethodSelection.tsx`). Standard Login (`wrapped_dek_server`) code remains in backend for legacy accounts only.
+- **Recovery:** 6 BIP39 words (~66 bits entropy) for ZK mode, also stored DEK-encrypted in `encrypted_recovery_phrase`
+- **Session:** DEK in `sessionStorage` only, 4-hour hard timeout
 - **Full details:** See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md)
 
 ## Key Files (StarArc)
 
-- `backend/src/routes/` — API routes (auth, stripe, users, admin)
-- `backend/src/middleware/` — Auth middleware, role checks
-- `backend/src/services/` — Business logic (encryption, stripe, email)
-- `frontend/src/pages/` — React pages (Dashboard, Register, Login, etc.)
-- `frontend/src/components/` — Shared components (PlanCards, etc.)
-- `frontend/src/services/` — Frontend API services (stripeService, etc.)
-- `frontend/src/locales/en.json` / `de.json` — i18n translations
-- `frontend/src/utils/encryption/` — Client-side crypto (KEK/DEK, AES-GCM)
+- `backend/src/routes/` — API routes (`auth.ts`, `stripe.ts`, `twoFactor.ts`, `users.ts`, `public.ts`)
+- `backend/src/middleware/` — JWT auth middleware (`auth.ts`), error & 404 handlers
+- `backend/src/services/` — Business logic (`authService.ts`, `stripeService.ts`, `emailService.ts`, `userEncryptionService.ts`)
+- `backend/src/utils/` — `secureEncryption.ts`, `secureHashing.ts`, `secureKeyGenerator.ts`, `turnstile.ts`
+- `frontend/src/pages/` — React pages (`Home`, `Register`, `Login`, `Dashboard`, `SubscriptionSelection`, `AuthMethodSelection`, `SecurityWhitepaper`, etc.)
+- `frontend/src/components/` — Hero sections, `PlanCards`, `SpaceshipAccessButton`, `ApexManagement`, `TwoFactor*`, `ZK*Modal`, `ServerSecurityOverview`, `ArchitectureInfo`
+- `frontend/src/services/` — `stripeService.ts`, `spaceshipService.ts`
+- `frontend/src/locales/` — `de.json` / `en.json`
+- `frontend/src/utils/` — `clientCrypto.ts`, `bip39Wordlist.ts`
 
 ## Key Tables (StarArc DB)
 
-- `users` — Auth, onboarding_step, encrypted_alias, encrypted_email, admin_encrypted_*, wrapped_dek, wrapped_dek_server, dek_salt
+- `users` — Auth, `onboarding_step`, `login_method_selected`, `encrypted_alias`, `encrypted_email`, `admin_encrypted_*`, `wrapped_dek`, `wrapped_dek_server`, `wrapped_dek_recovery`, `dek_salt`, `recovery_salt`, `recovery_key_hash`, `encrypted_recovery_phrase`
+- `subscription_events` — Stripe webhook event audit log
 - Onboarding flow: `registration → subscription_selection → auth_method_selection → completed`
 
 ## Key Tables (Spaceship DB)

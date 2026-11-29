@@ -8,21 +8,6 @@ import HeroSectionV5 from '../components/HeroSectionV5';
 import HeroSectionBitcoin from '../components/HeroSectionBitcoin';
 import HeroSectionVault from '../components/HeroSectionVault';
 import { useDayMode } from '../contexts/DayModeContext';
-import OverviewShowcase from '../components/OverviewShowcase';
-import PortfolioShowcase from '../components/PortfolioShowcase';
-import PlanningShowcase from '../components/PlanningShowcase';
-import RetirementShowcase from '../components/RetirementShowcase';
-import SecuritiesShowcase from '../components/SecuritiesShowcase';
-import BitcoinWizardShowcase from '../components/BitcoinWizardShowcase';
-import RealEstateShowcase from '../components/RealEstateShowcase';
-import ProfileShowcase from '../components/ProfileShowcase';
-import DocumentScannerShowcase from '../components/DocumentScannerShowcase';
-import SelfCustodyShowcase from '../components/SelfCustodyShowcase';
-import CurrencyShowcase from '../components/CurrencyShowcase';
-import PensionShowcase from '../components/PensionShowcase';
-import SecurityShowcase from '../components/SecurityShowcase';
-import DataArchitectureShowcase from '../components/DataArchitectureShowcase';
-import GettingStartedShowcase from '../components/GettingStartedShowcase';
 import PlanCards from '../components/PlanCards';
 import NewsletterSignup from '../components/NewsletterSignup';
 import InfoFaqSection from '../components/InfoFaqSection';
@@ -189,82 +174,6 @@ const Home: React.FC = () => {
 
         </div>
       </div>
-      
-      {/* Content sections below plans — deactivated, not deleted */}
-      {false && (<>
-      {/* Overview Section */}
-      <OverviewShowcase />
-      
-      {/* Portfolio Breakdown Showcase */}
-      <div id="portfolio">
-        <PortfolioShowcase />
-      </div>
-      
-      {/* Planning Showcase Section */}
-      <div id="planning">
-        <PlanningShowcase />
-      </div>
-      
-      {/* Retirement Planning Showcase Section */}
-      <div id="retirement">
-        <RetirementShowcase />
-      </div>
-      
-      {/* Securities Showcase Section */}
-      <div id="securities">
-        <SecuritiesShowcase />
-      </div>
-      
-      {/* Bitcoin Self-Custody Wizard Showcase Section */}
-      <div id="bitcoin">
-        <BitcoinWizardShowcase />
-      </div>
-      
-      {/* Real Estate Showcase Section */}
-      <div id="realestate">
-        <RealEstateShowcase />
-      </div>
-      
-      {/* Profile & Management Showcase Section */}
-      <div id="profile">
-        <ProfileShowcase />
-      </div>
-      
-      {/* Document Scanner Showcase Section */}
-      <div id="scanner">
-        <DocumentScannerShowcase />
-      </div>
-      
-      {/* Self Custody Showcase Section */}
-      <div id="selfcustody">
-        <SelfCustodyShowcase />
-      </div>
-      
-      {/* Multi-Currency Showcase Section */}
-      <div id="currency">
-        <CurrencyShowcase />
-      </div>
-      
-      {/* Pension & Insurance Showcase Section */}
-      <div id="pension">
-        <PensionShowcase />
-      </div>
-      
-      {/* Security & Privacy Showcase Section */}
-      <div id="security">
-        <SecurityShowcase />
-      </div>
-      
-      {/* Data Architecture Showcase Section */}
-      <div id="architecture">
-        <DataArchitectureShowcase />
-      </div>
-
-      {/* Getting Started Showcase Section */}
-      <div id="gettingstarted">
-        <GettingStartedShowcase />
-      </div>
-      </>)}
     </div>
   );
 };

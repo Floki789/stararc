@@ -29,10 +29,9 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom'],
           router: ['react-router-dom'],
-          ui: ['@headlessui/react', '@heroicons/react'],
+          icons: ['lucide-react', '@heroicons/react'],
           animation: ['framer-motion'],
-          forms: ['react-hook-form', '@hookform/resolvers', 'yup'],
-          stripe: ['@stripe/stripe-js', '@stripe/react-stripe-js'],
+          stripe: ['@stripe/stripe-js'],
         },
       },
     },

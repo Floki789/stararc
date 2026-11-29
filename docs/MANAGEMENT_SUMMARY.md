@@ -19,26 +19,26 @@
 
 ### Frontend
 
-| | |
-|---|---|
-| Sprache | TypeScript / React 18 |
-| Styling | Tailwind CSS |
-| Build | CRACO (Create React App) |
-| Charts | Recharts |
-| Icons | Lucide React |
-| i18n | react-i18next (Deutsch / Englisch) |
-| Routing | React Router v7 |
+| | StarArc | Spaceship |
+|---|---|---|
+| Sprache | TypeScript / React 18 | TypeScript / React 18 |
+| Styling | Tailwind CSS, Framer Motion | Tailwind CSS |
+| Build | Vite | CRACO (Create React App) |
+| Charts | Custom SVG | Recharts |
+| Icons | Lucide React, Heroicons | Lucide React |
+| i18n | Custom `LanguageContext` (DE / EN) | `react-i18next` (DE / EN) |
+| Routing | React Router v6 | React Router v7 |
 
 ### Backend
 
-| | |
-|---|---|
-| Sprache | Node.js (JavaScript) |
-| Framework | Express.js |
-| Datenbank | PostgreSQL 17 |
-| Auth | JWT (5 Min. Cross-App-Token) |
-| Email | Nodemailer via Hostpoint SMTP |
-| Zahlungen | Stripe |
+| | StarArc | Spaceship |
+|---|---|---|
+| Sprache | Node.js (TypeScript) | Node.js (JavaScript) |
+| Framework | Express.js | Express.js |
+| Datenbank | PostgreSQL 17 | PostgreSQL 17 |
+| Auth | JWT, BCrypt, TOTP 2FA, Turnstile, Cross-App JWT (5 Min.) | Cross-App JWT (von StarArc) |
+| Email & Newsletter | Nodemailer via Hostpoint SMTP, Brevo (Newsletter) | — |
+| Zahlungen | Stripe | — |
  
 ### Infrastruktur
 
