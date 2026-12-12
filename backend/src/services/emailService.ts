@@ -6,27 +6,37 @@ export class EmailService {
   private ready: Promise<void>;
 
   constructor() {
-    this.fromEmail = process.env.FROM_EMAIL || 'noreply@stararc.one';
-    
-    // Create transporter based on environment
-    if (process.env.NODE_ENV === 'production') {
-      // Production email configuration with Hostpoint SMTP
+    this.fromEmail = process.env.FROM_EMAIL || process.env.EMAIL_FROM || 'noreply@stararc.one';
+
+    if (process.env.NODE_ENV === 'test') {
+      // Never hit external SMTP or Ethereal during automated tests
       this.transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: parseInt(process.env.SMTP_PORT || '587'),
-        secure: process.env.SMTP_SECURE === 'true', // false for port 587 (STARTTLS)
+        jsonTransport: true,
+      });
+      this.ready = Promise.resolve();
+    } else if (process.env.NODE_ENV === 'production') {
+      // Production email configuration with Hostpoint SMTP (supports SMTP_* and EMAIL_* fallbacks)
+      const smtpHost = process.env.SMTP_HOST || process.env.EMAIL_HOST;
+      const smtpPort = parseInt(process.env.SMTP_PORT || process.env.EMAIL_PORT || '587', 10);
+      const smtpUser = process.env.SMTP_USER || process.env.EMAIL_USER;
+      const smtpPass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+
+      this.transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: process.env.SMTP_SECURE === 'true' || smtpPort === 465, // false for port 587 (STARTTLS)
         auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
+          user: smtpUser,
+          pass: smtpPass,
         },
         tls: {
           rejectUnauthorized: true // Enforce certificate validation
         }
       });
-      
+
       // Verify SMTP connection on startup
       this.ready = new Promise((resolve) => {
-        this.transporter.verify((error, success) => {
+        this.transporter.verify((error) => {
           if (error) {
             console.error('❌ SMTP connection failed:', error);
             console.error('Check your Hostpoint SMTP credentials in environment variables');
@@ -37,9 +47,16 @@ export class EmailService {
           resolve();
         });
       });
-    } else {
-      // Development: Use Ethereal Email for testing (auto-generated account)
+    } else if (process.env.EMAIL_TRANSPORT === 'ethereal') {
+      // Optional Development mode: Ethereal Email inbox
       this.ready = this.initEthereal();
+    } else {
+      // Default Development mode: Local simulated email (logs to terminal, no network)
+      this.transporter = nodemailer.createTransport({
+        jsonTransport: true,
+      });
+      console.log('🧪 Development mode: Simulated local email transport active (OTP codes printed to terminal)');
+      this.ready = Promise.resolve();
     }
   }
 
@@ -1088,4 +1105,158 @@ export class EmailService {
       throw new Error('Failed to send newsletter confirmation email');
     }
   }
+
+  // Send 6-digit passwordless login / registration OTP code
+  async sendOtpCode(email: string, code: string, locale: string = 'de'): Promise<void> {
+    await this.ensureReady();
+    const lang = locale.toLowerCase().startsWith('en') ? 'en' : 'de';
+
+    const texts = {
+      de: {
+        subject: `Dein StarArc Anmeldecode: ${code}`,
+        heading: 'Dein StarArc Einmalcode',
+        body: 'Gib den folgenden 6-stelligen Code in Spaceship ein, um dein StarArc-Konto zu verbinden:',
+        expiry: 'Der Code ist 10 Minuten gültig und kann nur einmal verwendet werden.',
+        ignore: 'Falls du diesen Code nicht angefordert hast, kannst du diese E-Mail ignorieren.',
+      },
+      en: {
+        subject: `Your StarArc verification code: ${code}`,
+        heading: 'Your StarArc One-Time Code',
+        body: 'Enter the following 6-digit code in Spaceship to connect your StarArc account:',
+        expiry: 'This code is valid for 10 minutes and can only be used once.',
+        ignore: 'If you did not request this code, you can safely ignore this email.',
+      },
+    };
+    const t = texts[lang];
+
+    const formattedCode = `${code.slice(0, 3)} ${code.slice(3)}`;
+
+    const mailOptions = {
+      from: this.fromEmail,
+      to: email,
+      subject: t.subject,
+      text: `${t.heading}\n\n${t.body}\n\n${code}\n\n${t.expiry}\n${t.ignore}\n\n© ${new Date().getFullYear()} Stararc.one`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 40px 20px; color: #1f2937;">
+          <h2 style="color: #111827; margin: 0 0 16px 0; font-size: 22px;">${t.heading}</h2>
+
+          <p style="color: #4b5563; line-height: 1.6; margin: 0 0 24px 0;">
+            ${t.body}
+          </p>
+
+          <div style="background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; text-align: center; margin: 24px 0;">
+            <span style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #111827;">
+              ${formattedCode}
+            </span>
+          </div>
+
+          <p style="color: #6b7280; font-size: 14px; line-height: 1.5; margin: 24px 0 8px 0;">
+            ${t.expiry}
+          </p>
+
+          <p style="color: #9ca3af; font-size: 13px; line-height: 1.5; margin: 0;">
+            ${t.ignore}
+          </p>
+
+          <p style="color: #9ca3af; font-size: 12px; margin-top: 36px; padding-top: 16px; border-top: 1px solid #e5e7eb;">
+            © ${new Date().getFullYear()} Stararc.one
+          </p>
+        </div>
+      `,
+    };
+
+    try {
+      const info = await this.transporter.sendMail(mailOptions);
+      if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
+        console.log('\n========================================');
+        console.log('📧 [SIMULATED OTP EMAIL - LOCAL DEV]');
+        console.log(`To:     ${email}`);
+        console.log(`Locale: ${lang}`);
+        console.log(`Code:   ${formattedCode} (${code})`);
+        console.log('========================================\n');
+        const previewUrl = nodemailer.getTestMessageUrl(info);
+        if (previewUrl) {
+          console.log(`🔗 Ethereal Preview URL: ${previewUrl}`);
+        }
+      }
+    } catch (error) {
+      console.error('❌ Failed to send OTP email:', error);
+      throw new Error('Failed to send OTP email');
+    }
+  }
+
+  // Send 14-day pre-deletion warning for canceled subscription Cloud Vault (90-day retention policy)
+  async sendVaultDeletionWarning(
+    email: string,
+    daysRemaining: number,
+    deleteDateIso: string,
+    locale: string = 'de'
+  ): Promise<void> {
+    await this.ensureReady();
+    const lang = locale.toLowerCase().startsWith('en') ? 'en' : 'de';
+    const appUrl = process.env.SPACESHIP_APP_URL || 'https://app.stararc.one';
+
+    const texts = {
+      de: {
+        subject: `Wichtig: Dein StarArc Cloud Vault wird in ${daysRemaining} Tagen gelöscht`,
+        heading: 'Ankündigung: Löschung deines StarArc Cloud Vaults',
+        body: `Dein StarArc-Abonnement ist abgelaufen. Gemäss unserer 90-Tage-Frist bleibt dein verschlüsselter StarArc Cloud Vault noch ${daysRemaining} Tage (bis zum ${deleteDateIso}) nur lesbar gespeichert und wird danach unwiderruflich gelöscht.`,
+        action:
+          'Melde dich in Spaceship an, um deine Daten als JSON-Backup zu exportieren oder dein Nova-/Galaxy-Abo wieder zu aktivieren.',
+        button: 'Spaceship öffnen',
+        zeroKnowledge:
+          'Hinweis: Deine Daten sind Ende-zu-Ende-verschlüsselt. StarArc hat keinen Zugriff auf den Inhalt.',
+      },
+      en: {
+        subject: `Important: Your StarArc Cloud Vault will be deleted in ${daysRemaining} days`,
+        heading: 'Notice: Scheduled Deletion of Your StarArc Cloud Vault',
+        body: `Your StarArc subscription has ended. Under our 90-day retention policy, your encrypted StarArc Cloud Vault remains read-only for ${daysRemaining} more days (until ${deleteDateIso}) and will then be permanently deleted.`,
+        action:
+          'Sign in to Spaceship to export your data as a JSON backup or renew your Nova/Galaxy subscription.',
+        button: 'Open Spaceship',
+        zeroKnowledge:
+          'Note: Your vault is end-to-end encrypted. StarArc cannot read its contents.',
+      },
+    };
+    const t = texts[lang];
+
+    const mailOptions = {
+      from: this.fromEmail,
+      to: email,
+      subject: t.subject,
+      text: `${t.heading}\n\n${t.body}\n\n${t.action}\n${appUrl}\n\n${t.zeroKnowledge}\n\n© ${new Date().getFullYear()} Stararc.one`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px; color: #1f2937;">
+          <h2 style="color: #111827; margin: 0 0 16px 0; font-size: 22px;">${t.heading}</h2>
+          <p style="color: #4b5563; line-height: 1.6; margin: 0 0 16px 0;">${t.body}</p>
+          <p style="color: #4b5563; line-height: 1.6; margin: 0 0 24px 0;">${t.action}</p>
+          <div style="margin: 24px 0;">
+            <a href="${appUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600;">
+              ${t.button}
+            </a>
+          </div>
+          <p style="color: #6b7280; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">${t.zeroKnowledge}</p>
+          <p style="color: #9ca3af; font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb;">
+            © ${new Date().getFullYear()} Stararc.one
+          </p>
+        </div>
+      `,
+    };
+
+    try {
+      await this.transporter.sendMail(mailOptions);
+    } catch (error) {
+      console.error('❌ Failed to send vault deletion warning email:', error);
+      throw new Error('Failed to send vault deletion warning email');
+    }
+  }
+}
+
+let defaultEmailService: EmailService | null = null;
+
+export function getEmailService(): EmailService {
+  if (!defaultEmailService) {
+    defaultEmailService = new EmailService();
+  }
+  return defaultEmailService;
 }
