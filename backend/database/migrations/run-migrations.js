@@ -17,6 +17,7 @@ const HEADLESS_MIGRATION_MANIFEST = [
   '021_headless_auth_billing.sql',
   '022_vault_blobs.sql',
   '023_auth_user_locale.sql',
+  '024_login_backup_and_totp.sql',
 ];
 
 const DEFAULT_MIGRATIONS_DIR = path.join(__dirname, 'production_changes');

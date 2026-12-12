@@ -136,6 +136,7 @@ describe('PostgreSQL migration isolation helpers (M-023)', () => {
       '021_headless_auth_billing.sql',
       '022_vault_blobs.sql',
       '023_auth_user_locale.sql',
+      '024_login_backup_and_totp.sql',
     ]);
 
     for (const filename of HEADLESS_MIGRATION_MANIFEST) {
@@ -233,6 +234,7 @@ describe('Real PostgreSQL DDL, Cascade & Advisory Lock Integration (M-023)', () 
         '021_headless_auth_billing.sql',
         '022_vault_blobs.sql',
         '023_auth_user_locale.sql',
+        '024_login_backup_and_totp.sql',
       ],
       skipped: [],
     });
@@ -240,7 +242,7 @@ describe('Real PostgreSQL DDL, Cascade & Advisory Lock Integration (M-023)', () 
     const migrationRows = await scopedPool.query<{ filename: string; checksum: string }>(
       'SELECT filename, checksum FROM schema_migrations ORDER BY filename ASC'
     );
-    expect(migrationRows.rows).toHaveLength(3);
+    expect(migrationRows.rows).toHaveLength(4);
     for (const filename of HEADLESS_MIGRATION_MANIFEST) {
       const expectedChecksum = computeSha256(
         fs.readFileSync(path.join(tempMigrationsDir, filename), 'utf8')
@@ -259,8 +261,11 @@ describe('Real PostgreSQL DDL, Cascade & Advisory Lock Integration (M-023)', () 
     const tableNames = tablesRes.rows.map((r) => r.table_name);
     expect(tableNames).toEqual(
       expect.arrayContaining([
+        'auth_email_verifications',
         'auth_otp_codes',
         'auth_refresh_tokens',
+        'auth_totp_recovery_sessions',
+        'auth_user_totp',
         'auth_users',
         'billing_subscriptions',
         'schema_migrations',
@@ -281,6 +286,7 @@ describe('Real PostgreSQL DDL, Cascade & Advisory Lock Integration (M-023)', () 
         '021_headless_auth_billing.sql',
         '022_vault_blobs.sql',
         '023_auth_user_locale.sql',
+        '024_login_backup_and_totp.sql',
       ],
     });
   });

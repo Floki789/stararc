@@ -310,6 +310,10 @@ class InMemoryDb implements Queryable {
       return result(user ? [{ id: user.id }] : []);
     }
 
+    if (sql.startsWith('SELECT id, email_normalized FROM auth_users WHERE backup_email_normalized = $1')) {
+      return result([]);
+    }
+
     if (sql === 'SELECT id, email_normalized, stripe_customer_id FROM auth_users WHERE id = $1') {
       const [id] = values as [string];
       const user = this.users.find((u) => u.id === id);

@@ -1246,6 +1246,138 @@ export class EmailService {
       throw new Error('Failed to send vault deletion warning email');
     }
   }
+
+  // Best-effort bilingual security notifications for Login Backup & Account Recovery events
+  async sendSecurityNotification(
+    email: string,
+    event:
+      | 'backup_email_added'
+      | 'backup_email_removed'
+      | 'backup_email_login'
+      | 'primary_email_changed'
+      | 'totp_enabled'
+      | 'totp_disabled'
+      | 'totp_recovery_completed',
+    locale: string = 'de',
+    details?: { newEmail?: string; backupEmail?: string }
+  ): Promise<void> {
+    await this.ensureReady();
+    const lang = locale.toLowerCase().startsWith('en') ? 'en' : 'de';
+
+    const copyMap: Record<
+      typeof event,
+      { de: { subject: string; heading: string; body: string }; en: { subject: string; heading: string; body: string } }
+    > = {
+      backup_email_added: {
+        de: {
+          subject: 'StarArc – Backup-E-Mail hinzugefügt',
+          heading: 'Backup-E-Mail aktiviert',
+          body: `Die Backup-E-Mail-Adresse ${details?.backupEmail ?? ''} wurde für dein StarArc-Konto verifiziert. Falls du diese Änderung nicht selbst vorgenommen hast, melde dich bitte umgehend an und entferne die Backup-E-Mail.`,
+        },
+        en: {
+          subject: 'StarArc – Backup email added',
+          heading: 'Backup email enabled',
+          body: `The backup email address ${details?.backupEmail ?? ''} has been verified for your StarArc account. If you did not make this change, please sign in immediately and remove the backup email.`,
+        },
+      },
+      backup_email_removed: {
+        de: {
+          subject: 'StarArc – Backup-E-Mail entfernt',
+          heading: 'Backup-E-Mail entfernt',
+          body: 'Die Backup-E-Mail-Adresse wurde aus deinem StarArc-Konto entfernt.',
+        },
+        en: {
+          subject: 'StarArc – Backup email removed',
+          heading: 'Backup email removed',
+          body: 'The backup email address has been removed from your StarArc account.',
+        },
+      },
+      backup_email_login: {
+        de: {
+          subject: 'StarArc – Anmeldung über deine Backup-E-Mail',
+          heading: 'Anmeldung über Backup-E-Mail',
+          body: 'Es erfolgte eine Anmeldung bei deinem StarArc-Konto über deine hinterlegte Backup-E-Mail-Adresse. Falls du das nicht warst, prüfe bitte sofort deine Kontosicherheit.',
+        },
+        en: {
+          subject: 'StarArc – Sign-in via your backup email',
+          heading: 'Sign-in via backup email',
+          body: 'A sign-in to your StarArc account occurred using your verified backup email address. If this was not you, please review your account security immediately.',
+        },
+      },
+      primary_email_changed: {
+        de: {
+          subject: 'StarArc – Haupt-E-Mail-Adresse geändert',
+          heading: 'Haupt-E-Mail aktualisiert',
+          body: `Die Haupt-E-Mail-Adresse deines StarArc-Kontos wurde auf ${details?.newEmail ?? ''} geändert.`,
+        },
+        en: {
+          subject: 'StarArc – Primary email address changed',
+          heading: 'Primary email updated',
+          body: `The primary email address of your StarArc account has been changed to ${details?.newEmail ?? ''}.`,
+        },
+      },
+      totp_enabled: {
+        de: {
+          subject: 'StarArc – Authenticator-App aktiviert',
+          heading: 'Authenticator-App gekoppelt',
+          body: 'Eine Authenticator-App (TOTP) wurde als Wiederherstellungsoption für dein StarArc-Konto aktiviert.',
+        },
+        en: {
+          subject: 'StarArc – Authenticator app enabled',
+          heading: 'Authenticator app linked',
+          body: 'An authenticator app (TOTP) has been enabled as a recovery option for your StarArc account.',
+        },
+      },
+      totp_disabled: {
+        de: {
+          subject: 'StarArc – Authenticator-App deaktiviert',
+          heading: 'Authenticator-App entfernt',
+          body: 'Die Authenticator-App (TOTP) wurde für dein StarArc-Konto deaktiviert.',
+        },
+        en: {
+          subject: 'StarArc – Authenticator app disabled',
+          heading: 'Authenticator app removed',
+          body: 'The authenticator app (TOTP) has been disabled for your StarArc account.',
+        },
+      },
+      totp_recovery_completed: {
+        de: {
+          subject: 'Wichtig: StarArc-Konto per Authenticator-App wiederhergestellt',
+          heading: 'Kontowiederherstellung abgeschlossen',
+          body: `Die Haupt-E-Mail-Adresse deines StarArc-Kontos wurde mithilfe deiner Authenticator-App auf ${details?.newEmail ?? ''} umgestellt und alle früheren Sitzungen wurden abgemeldet.`,
+        },
+        en: {
+          subject: 'Important: StarArc account recovered via authenticator app',
+          heading: 'Account recovery completed',
+          body: `The primary email address of your StarArc account was updated to ${details?.newEmail ?? ''} using your authenticator app and all previous sessions were signed out.`,
+        },
+      },
+    };
+
+    const content = copyMap[event][lang];
+    const mailOptions = {
+      from: this.fromEmail,
+      to: email,
+      subject: content.subject,
+      text: `${content.heading}\n\n${content.body}\n\n© ${new Date().getFullYear()} Stararc.one`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px; color: #1f2937;">
+          <h2 style="color: #111827; margin: 0 0 16px 0; font-size: 20px;">${content.heading}</h2>
+          <p style="color: #4b5563; line-height: 1.6; margin: 0;">${content.body}</p>
+          <p style="color: #9ca3af; font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid #e5e7eb;">
+            © ${new Date().getFullYear()} Stararc.one
+          </p>
+        </div>
+      `,
+    };
+
+    try {
+      await this.transporter.sendMail(mailOptions);
+    } catch (error) {
+      // Best-effort: never fail an email change or recovery if a dead old mailbox rejects delivery
+      console.warn(`⚠️ Failed to send security notification (${event}):`, error);
+    }
+  }
 }
 
 let defaultEmailService: EmailService | null = null;

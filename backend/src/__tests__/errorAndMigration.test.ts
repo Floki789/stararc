@@ -228,9 +228,10 @@ describe('Consolidated StarArc Migration Runner (M-019)', () => {
       '021_headless_auth_billing.sql',
       '022_vault_blobs.sql',
       '023_auth_user_locale.sql',
+      '024_login_backup_and_totp.sql',
     ]);
 
-    // First run applies all 3 migrations in order inside transactions
+    // First run applies all 4 migrations in order inside transactions
     const firstRun = await runStarArcMigrations({
       pool: mockPool,
       logger: silentLogger,
@@ -240,6 +241,7 @@ describe('Consolidated StarArc Migration Runner (M-019)', () => {
         '021_headless_auth_billing.sql',
         '022_vault_blobs.sql',
         '023_auth_user_locale.sql',
+        '024_login_backup_and_totp.sql',
       ],
       skipped: [],
     });
@@ -261,13 +263,18 @@ describe('Consolidated StarArc Migration Runner (M-019)', () => {
       path.join(migrationsDir, '023_auth_user_locale.sql'),
       'utf8'
     );
+    const sql024 = fs.readFileSync(
+      path.join(migrationsDir, '024_login_backup_and_totp.sql'),
+      'utf8'
+    );
     expect(appliedRows.get('021_headless_auth_billing.sql')).toBe(computeSha256(sql021));
     expect(appliedRows.get('022_vault_blobs.sql')).toBe(computeSha256(sql022));
     expect(appliedRows.get('023_auth_user_locale.sql')).toBe(computeSha256(sql023));
-    expect(executedQueries.filter((q) => q === 'BEGIN')).toHaveLength(3);
-    expect(executedQueries.filter((q) => q === 'COMMIT')).toHaveLength(3);
+    expect(appliedRows.get('024_login_backup_and_totp.sql')).toBe(computeSha256(sql024));
+    expect(executedQueries.filter((q) => q === 'BEGIN')).toHaveLength(4);
+    expect(executedQueries.filter((q) => q === 'COMMIT')).toHaveLength(4);
 
-    // Second run is idempotent and skips all 3
+    // Second run is idempotent and skips all 4
     const secondRun = await runStarArcMigrations({
       pool: mockPool,
       logger: silentLogger,
@@ -278,6 +285,7 @@ describe('Consolidated StarArc Migration Runner (M-019)', () => {
         '021_headless_auth_billing.sql',
         '022_vault_blobs.sql',
         '023_auth_user_locale.sql',
+        '024_login_backup_and_totp.sql',
       ],
     });
   });
