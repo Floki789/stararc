@@ -93,7 +93,7 @@ interface CrossPairLegs {
 
 export class EODHDService {
   private readonly baseUrl: string;
-  private readonly apiToken: string;
+  private readonly apiToken?: string;
   private readonly fetchImpl: typeof fetch;
   public readonly requestTimeoutMs: number;
   public readonly cache: BoundedTtlCache<any>;
@@ -107,10 +107,9 @@ export class EODHDService {
 
   constructor(options: EodhdServiceOptions = {}) {
     this.baseUrl = (options.baseUrl || 'https://eodhd.com/api').replace(/\/+$/, '');
-    this.apiToken =
-      options.apiToken !== undefined
-        ? options.apiToken
-        : process.env.EODHD_API_TOKEN || process.env.EODHD_API_KEY || '';
+    if (options.apiToken !== undefined) {
+      this.apiToken = options.apiToken;
+    }
     this.fetchImpl = options.fetchImpl || fetch;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
     this.cache = new BoundedTtlCache<any>({
@@ -129,7 +128,7 @@ export class EODHDService {
   }
 
   getApiToken(): string {
-    if (this.apiToken) {
+    if (this.apiToken !== undefined) {
       return this.apiToken;
     }
     return process.env.EODHD_API_TOKEN || process.env.EODHD_API_KEY || '';
