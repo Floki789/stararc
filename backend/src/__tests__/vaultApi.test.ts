@@ -109,9 +109,14 @@ function normalizeEtag(raw?: string): string | undefined {
 }
 
 class InMemoryVaultRepository implements VaultRepository {
+  public deletedUsers = new Set<string>();
   public subscriptions = new Map<string, VaultSubscriptionRecord>();
   public vaults = new Map<string, VaultRecord>();
   public history = new Map<string, VaultHistoryRecord[]>();
+
+  async userExists(userId: string): Promise<boolean> {
+    return !this.deletedUsers.has(userId);
+  }
 
   async getSubscription(userId: string): Promise<VaultSubscriptionRecord | null> {
     return this.subscriptions.get(userId) ?? null;
@@ -695,5 +700,184 @@ describe('StarArc Cloud Vault API (/api/vault)', () => {
     expect(preflight.headers['access-control-allow-methods']).toContain('DELETE');
     expect(preflight.headers['access-control-allow-headers']).toContain('If-Match');
     expect(preflight.headers['access-control-allow-headers']).toContain('If-None-Match');
+  });
+
+  test('fails closed with 401 ACCOUNT_NOT_FOUND when auth_users row no longer exists (M-016)', async () => {
+    const userId = crypto.randomUUID();
+    const token = signToken(userId, 'nova', 'active');
+
+    // Simulate deleted account (auth_users row gone, billing_subscriptions cascaded)
+    repo.deletedUsers.add(userId);
+
+    const metaRes = await injectRequest(app, {
+      method: 'GET',
+      path: '/api/vault/meta',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(metaRes.status).toBe(401);
+    expect(metaRes.json().code).toBe('ACCOUNT_NOT_FOUND');
+
+    const putRes = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(makeSamplePayload(1)),
+    });
+    expect(putRes.status).toBe(401);
+    expect(putRes.json().code).toBe('ACCOUNT_NOT_FOUND');
+  });
+
+  test('aligns JWT-fallback past_due check with 7-day PAST_DUE_GRACE_SECONDS window (M-012)', async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    // 1. past_due within 7-day grace (3 days past period end) -> read_write
+    const userWithinGrace = crypto.randomUUID();
+    const graceToken = signToken(
+      userWithinGrace,
+      'nova',
+      'past_due',
+      new Date(nowMs - 3 * DAY_MS)
+    );
+    const putGrace = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${graceToken}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(makeSamplePayload(1)),
+    });
+    expect(putGrace.status).toBe(200);
+
+    // 2. past_due past 7-day grace (10 days past period end, within 90d retention) -> read_only
+    const userPastGrace = crypto.randomUUID();
+    const pastGraceToken = jwtService.signPlanToken(
+      userPastGrace,
+      { plan: 'nova', status: 'past_due', currentPeriodEnd: new Date(nowMs - 10 * DAY_MS) },
+      Math.floor(nowMs / 1000)
+    ).token;
+
+    const getPastGrace = await injectRequest(app, {
+      method: 'GET',
+      path: '/api/vault',
+      headers: { Authorization: `Bearer ${pastGraceToken}` },
+    });
+    expect(getPastGrace.status).toBe(200);
+    expect(getPastGrace.json().accessMode).toBe('read_only');
+
+    const putPastGrace = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${pastGraceToken}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(makeSamplePayload(1)),
+    });
+    expect(putPastGrace.status).toBe(403);
+    expect(putPastGrace.json().code).toBe('VAULT_READ_ONLY');
+
+    // 3. past_due past 90-day retention (95 days past period end) -> denied
+    const userExpired = crypto.randomUUID();
+    const expiredToken = jwtService.signPlanToken(
+      userExpired,
+      { plan: 'nova', status: 'past_due', currentPeriodEnd: new Date(nowMs - 95 * DAY_MS) },
+      Math.floor(nowMs / 1000)
+    ).token;
+
+    const getExpired = await injectRequest(app, {
+      method: 'GET',
+      path: '/api/vault',
+      headers: { Authorization: `Bearer ${expiredToken}` },
+    });
+    expect(getExpired.status).toBe(403);
+    expect(getExpired.json().code).toBe('VAULT_PLAN_REQUIRED');
+  });
+
+  test('enforces strict VaultHeader property allowlist and rejects unknown keys with 400 (M-024)', async () => {
+    const userId = crypto.randomUUID();
+    repo.subscriptions.set(userId, {
+      plan: 'nova',
+      status: 'active',
+      currentPeriodEnd: new Date(nowMs + 30 * 86400_000),
+      updatedAt: new Date(nowMs),
+    });
+    const token = signToken(userId, 'nova', 'active');
+
+    // Unknown top-level header property
+    const badTopLevel = makeSamplePayload(1);
+    (badTopLevel.header as any).unexpectedField = 'evil';
+    const res1 = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(badTopLevel),
+    });
+    expect(res1.status).toBe(400);
+    expect(res1.json().code).toBe('INVALID_VAULT_HEADER');
+
+    // Unknown nested kdf property
+    const badKdf = makeSamplePayload(1);
+    (badKdf.header.kdf as any).injected = true;
+    const res2 = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(badKdf),
+    });
+    expect(res2.status).toBe(400);
+    expect(res2.json().code).toBe('INVALID_VAULT_HEADER');
+
+    // Unknown nested wrappedDekByRecovery property
+    const badRecovery = makeSamplePayload(1);
+    (badRecovery.header as any).wrappedDekByRecovery = {
+      iv: 'aXYxMjM0NTY3ODkwMTI=',
+      ciphertext: 'cmVjb3Zlcnk=',
+      extra: 'nope',
+    };
+    const res3 = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(badRecovery),
+    });
+    expect(res3.status).toBe(400);
+    expect(res3.json().code).toBe('INVALID_VAULT_HEADER');
+
+    // Valid allowlisted header including wrappedDekByRecovery succeeds
+    const validWithRecovery = makeSamplePayload(1);
+    (validWithRecovery.header as any).wrappedDekByRecovery = {
+      iv: 'aXYxMjM0NTY3ODkwMTI=',
+      ciphertext: 'cmVjb3Zlcnk=',
+    };
+    const res4 = await injectRequest(app, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify(validWithRecovery),
+    });
+    expect(res4.status).toBe(200);
   });
 });

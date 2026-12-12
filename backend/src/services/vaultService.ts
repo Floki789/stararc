@@ -18,18 +18,44 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export type VaultAccessMode = 'read_write' | 'read_only' | 'denied';
 
+export interface VaultHeaderKdf {
+  alg?: string;
+  name?: string;
+  iterations: number;
+  salt: string;
+}
+
+export interface VaultWrappedDek {
+  iv: string;
+  ciphertext: string;
+}
+
 export interface VaultHeader {
   magic?: string;
   formatVersion: 1 | 2;
-  kdf: Record<string, unknown>;
+  kdf: VaultHeaderKdf;
   cipher?: string;
-  wrappedDekByPassword?: Record<string, unknown>;
-  wrappedDekByRecovery?: Record<string, unknown>;
+  wrappedDekByPassword?: VaultWrappedDek;
+  wrappedDekByRecovery?: VaultWrappedDek;
   iv: string;
   compression: 'gzip' | 'none';
   deviceId?: string;
-  [key: string]: unknown;
 }
+
+const ALLOWED_VAULT_HEADER_KEYS = new Set<string>([
+  'magic',
+  'formatVersion',
+  'kdf',
+  'cipher',
+  'wrappedDekByPassword',
+  'wrappedDekByRecovery',
+  'iv',
+  'compression',
+  'deviceId',
+]);
+
+const ALLOWED_KDF_KEYS = new Set<string>(['alg', 'name', 'iterations', 'salt']);
+const ALLOWED_WRAPPED_DEK_KEYS = new Set<string>(['iv', 'ciphertext']);
 
 export interface VaultRecord {
   userId: string;
@@ -98,6 +124,7 @@ export class VaultConflictError extends HeadlessApiError {
 }
 
 export interface VaultRepository {
+  userExists(userId: string): Promise<boolean>;
   getSubscription(userId: string): Promise<VaultSubscriptionRecord | null>;
   getVault(userId: string): Promise<VaultRecord | null>;
   putVaultAtomic(
@@ -149,6 +176,14 @@ export class PostgresVaultRepository implements VaultRepository {
 
   constructor(pool: Pool = defaultPool) {
     this.pool = pool;
+  }
+
+  public async userExists(userId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `SELECT 1 FROM auth_users WHERE id = $1 LIMIT 1`,
+      [userId]
+    );
+    return res.rows.length > 0;
   }
 
   public async getSubscription(userId: string): Promise<VaultSubscriptionRecord | null> {
@@ -512,6 +547,16 @@ export class VaultService {
     const nowMs = this.nowProvider();
     const nowSeconds = Math.floor(nowMs / 1000);
 
+    // Fail closed if the auth_users row has been deleted (e.g. after DELETE /v1/auth/account)
+    const exists = await this.repo.userExists(planAuth.sub);
+    if (!exists) {
+      throw new HeadlessApiError(
+        401,
+        'ACCOUNT_NOT_FOUND',
+        'User account no longer exists.'
+      );
+    }
+
     const dbSub = await this.repo.getSubscription(planAuth.sub);
 
     if (dbSub) {
@@ -547,17 +592,22 @@ export class VaultService {
       return 'denied';
     }
 
-    // Fallback to verified JWT claims when no billing_subscriptions row is present
-    if (
-      (planAuth.plan === 'nova' || planAuth.plan === 'galaxy') &&
-      (planAuth.status === 'active' ||
-        planAuth.status === 'trialing' ||
-        planAuth.status === 'past_due')
-    ) {
+    // Fallback to verified JWT claims when no billing_subscriptions row is present yet
+    // Align past_due check with resolveEffectivePlan()'s 7-day PAST_DUE_GRACE_SECONDS window
+    const effectiveJwtPlan = resolveEffectivePlan(
+      {
+        plan: planAuth.plan,
+        status: planAuth.status,
+        currentPeriodEnd: planAuth.currentPeriodEnd,
+      },
+      nowSeconds
+    );
+
+    if (effectiveJwtPlan === 'nova' || effectiveJwtPlan === 'galaxy') {
       return 'read_write';
     }
 
-    if (planAuth.status === 'canceled') {
+    if (planAuth.status === 'canceled' || planAuth.status === 'past_due') {
       const refMs =
         typeof planAuth.currentPeriodEnd === 'number'
           ? planAuth.currentPeriodEnd * 1000
@@ -611,6 +661,38 @@ export class VaultService {
       throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header must be a valid JSON object.');
     }
 
+    const headerRecord = input.header as unknown as Record<string, unknown>;
+    for (const key of Object.keys(headerRecord)) {
+      if (!ALLOWED_VAULT_HEADER_KEYS.has(key)) {
+        throw new HeadlessApiError(
+          400,
+          'INVALID_VAULT_HEADER',
+          `Unknown header property "${key}" is not allowed.`
+        );
+      }
+    }
+
+    if (
+      input.header.magic !== undefined &&
+      (typeof input.header.magic !== 'string' || !input.header.magic.trim())
+    ) {
+      throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.magic must be a non-empty string.');
+    }
+
+    if (
+      input.header.cipher !== undefined &&
+      (typeof input.header.cipher !== 'string' || !input.header.cipher.trim())
+    ) {
+      throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.cipher must be a non-empty string.');
+    }
+
+    if (
+      input.header.deviceId !== undefined &&
+      (typeof input.header.deviceId !== 'string' || !input.header.deviceId.trim())
+    ) {
+      throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.deviceId must be a non-empty string.');
+    }
+
     const fmt = input.header.formatVersion;
     if (fmt !== 1 && fmt !== 2) {
       throw new HeadlessApiError(400, 'UNSUPPORTED_FORMAT_VERSION', 'header.formatVersion must be 1 or 2.');
@@ -620,12 +702,55 @@ export class VaultService {
       throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.kdf must be a valid object.');
     }
 
-    if (fmt === 2) {
-      const wrapped = input.header.wrappedDekByPassword as Record<string, unknown> | undefined;
+    const kdfRecord = input.header.kdf as unknown as Record<string, unknown>;
+    for (const key of Object.keys(kdfRecord)) {
+      if (!ALLOWED_KDF_KEYS.has(key)) {
+        throw new HeadlessApiError(
+          400,
+          'INVALID_VAULT_HEADER',
+          `Unknown header.kdf property "${key}" is not allowed.`
+        );
+      }
+    }
+    if (
+      typeof kdfRecord.iterations !== 'number' ||
+      !Number.isInteger(kdfRecord.iterations) ||
+      kdfRecord.iterations < 1 ||
+      typeof kdfRecord.salt !== 'string' ||
+      !kdfRecord.salt
+    ) {
+      throw new HeadlessApiError(
+        400,
+        'INVALID_VAULT_HEADER',
+        'header.kdf must contain positive integer iterations and non-empty salt.'
+      );
+    }
+    if (kdfRecord.alg !== undefined && typeof kdfRecord.alg !== 'string') {
+      throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.kdf.alg must be a string.');
+    }
+    if (kdfRecord.name !== undefined && typeof kdfRecord.name !== 'string') {
+      throw new HeadlessApiError(400, 'INVALID_VAULT_HEADER', 'header.kdf.name must be a string.');
+    }
+
+    const validateWrappedDek = (fieldName: string, raw: unknown): void => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HeadlessApiError(
+          400,
+          'INVALID_VAULT_HEADER',
+          `header.${fieldName} must be an object with iv and ciphertext.`
+        );
+      }
+      const wrapped = raw as Record<string, unknown>;
+      for (const key of Object.keys(wrapped)) {
+        if (!ALLOWED_WRAPPED_DEK_KEYS.has(key)) {
+          throw new HeadlessApiError(
+            400,
+            'INVALID_VAULT_HEADER',
+            `Unknown header.${fieldName} property "${key}" is not allowed.`
+          );
+        }
+      }
       if (
-        !wrapped ||
-        typeof wrapped !== 'object' ||
-        Array.isArray(wrapped) ||
         typeof wrapped.iv !== 'string' ||
         !wrapped.iv ||
         typeof wrapped.ciphertext !== 'string' ||
@@ -634,9 +759,19 @@ export class VaultService {
         throw new HeadlessApiError(
           400,
           'INVALID_VAULT_HEADER',
-          'header.wrappedDekByPassword with iv and ciphertext is required for formatVersion 2.'
+          `header.${fieldName} with iv and ciphertext is required.`
         );
       }
+    };
+
+    if (fmt === 2) {
+      validateWrappedDek('wrappedDekByPassword', input.header.wrappedDekByPassword);
+    } else if (input.header.wrappedDekByPassword !== undefined) {
+      validateWrappedDek('wrappedDekByPassword', input.header.wrappedDekByPassword);
+    }
+
+    if (input.header.wrappedDekByRecovery !== undefined) {
+      validateWrappedDek('wrappedDekByRecovery', input.header.wrappedDekByRecovery);
     }
 
     if (typeof input.header.iv !== 'string' || !input.header.iv) {

@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 
-export const notFound = (req: Request, res: Response, next: NextFunction): void => {
-  const error = new Error(`Not found - ${req.originalUrl}`);
-  res.status(404);
-  next(error);
+export const notFound = (req: Request, res: Response, _next: NextFunction): void => {
+  res.status(404).json({
+    error: `Not found - ${req.originalUrl || req.url}`,
+    code: 'NOT_FOUND',
+  });
 };

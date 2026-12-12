@@ -1,152 +1,174 @@
-# StarArc (`stararc.one`)
+# StarArc (`api.stararc.one` / `stararc.one`)
 
-Marketing site, authentication, onboarding, and Stripe billing portal for the **StarArc / Spaceship** privacy-first personal finance platform.
+Headless authentication, Stripe billing, Zero-Knowledge Cloud Vault, and stateless market/document proxy backend for the **StarArc / Spaceship** local-first personal finance platform, alongside the `stararc.one` static marketing & legal frontend.
 
-- **StarArc** (`stararc.one`) — Landing page, user registration & email verification, TOTP 2FA, Stripe subscriptions, Zero-Knowledge key setup, and cross-app SSO handoff.
-- **Spaceship** (`spaceship.stararc.one`) — Separate financial planning & wealth management application holding encrypted user financial data.
+- **Spaceship (`app.stararc.one` / `spaceship.stararc.one`)** — Local-first React SPA storing financial data locally in IndexedDB and communicating exclusively with `stararc/backend`.
+- **StarArc Backend (`api.stararc.one`)** — Single consolidated headless API:
+  - Passwordless 6-digit Email OTP auth + rotating 90-day `HttpOnly; Secure; SameSite=Strict` refresh cookies + ES256-signed Plan-JWTs (`/v1/auth`)
+  - Stripe Checkout, Customer Portal & Webhook sync for canonical `free` / `nova` / `galaxy` plans (`/v1/billing`, `/v1/webhooks`)
+  - Zero-Knowledge client-side encrypted Cloud Vault blob storage with ETag optimistic locking, 5-version history, and 90-day read-only retention (`/api/vault`)
+  - Stateless cached market-data proxies for securities, FX, precious metals, and Bitcoin spot prices (`/api/market`)
+  - Optional consent-gated, stateless memory-only OpenAI Vision document analysis proxy (`/api/document`)
+- **StarArc Frontend (`stararc.one`)** — Marketing landing page, pricing (`Free` / `Nova` / `Galaxy`), and legal/security pages (`frontend/`).
+
+---
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, React Router v6, Lucide & Heroicons |
-| **Backend** | Node.js, Express, TypeScript, PostgreSQL (`pg`), `express-validator`, `helmet`, `express-rate-limit` |
-| **Auth & Security** | JWT, BCrypt, TOTP 2FA (`speakeasy` + `qrcode`), Cloudflare Turnstile, cross-app JWT (5 min) |
-| **Client-Side Crypto** | Web Crypto API (`crypto.subtle`) — AES-256-GCM, PBKDF2-SHA256 (600,000 iterations), 6-word BIP39 recovery |
-| **Payments** | Stripe Checkout, Customer Portal, Webhooks (yearly subscriptions + Genesis one-time) |
-| **Email & Newsletter** | Nodemailer via Hostpoint SMTP (Ethereal in development), Brevo double opt-in newsletter |
+| **Backend** | Node.js, Express, TypeScript (strict), PostgreSQL (`pg` with TLS cert verification in prod), `helmet`, `express-rate-limit`, `multer` (`memoryStorage`), `sharp` |
+| **Auth & Crypto** | Passwordless 6-digit Email OTP (HMAC-SHA256 + `OTP_PEPPER`), rotating 90d refresh tokens (`HttpOnly; Secure; SameSite=Strict` cookie, SHA-256 hashed in DB), ES256 Plan-JWT (`jsonwebtoken`) |
+| **Client-Side Vault Crypto** | Web Crypto API (`crypto.subtle`) in Spaceship — AES-256-GCM + PBKDF2-SHA-256 (600,000 iterations), 128-bit Base32 recovery key, optional opt-in `rememberOnDevice` (default `false`) |
+| **Payments** | Stripe Checkout, Billing Portal, signed Webhooks (`stripe`) |
+| **Email** | Nodemailer via Hostpoint SMTP in production (safe console/Ethereal transport in dev, never logging OTP codes) |
+| **Market & Optional AI** | EODHD API, ExchangeRate-API, MetalpriceAPI, optional consent-gated OpenAI Vision (`openai`) |
+| **Frontend (`frontend/`)** | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion, React Router v6, ESLint |
 | **Hosting** | Heroku EU (Ireland), PostgreSQL |
+
+---
 
 ## Repository Structure
 
-```
+```text
 stararc/
 ├── backend/
 │   ├── src/
-│   │   ├── app.ts            # Express server, CSP/CORS, static SPA serving in prod
-│   │   ├── database/         # PostgreSQL connection pool
-│   │   ├── middleware/       # JWT auth, error & 404 handlers
-│   │   ├── routes/           # auth, users, stripe, twoFactor, public
-│   │   ├── services/         # authService, stripeService, emailService, userEncryptionService
-│   │   └── utils/            # encryption, hashing, keygen, Turnstile verification
-│   └── database/
-│       ├── init.sql
-│       └── migrations/       # Schema migrations & production runner
-├── frontend/
-│   ├── public/               # Static pages (firstinfo_wa.html for /hi/:slug, newsletter)
-│   └── src/
-│       ├── pages/            # Home, Register, Login, Dashboard, SubscriptionSelection, AuthMethodSelection, SecurityWhitepaper, etc.
-│       ├── components/       # Hero sections, PlanCards, 2FA, ZK recovery modals, SpaceshipAccessButton, ApexManagement
-│       ├── contexts/         # LanguageContext (de/en), DayModeContext
-│       ├── hooks/            # useAuth
-│       ├── locales/          # de.json, en.json
-│       ├── services/         # stripeService, spaceshipService
-│       └── utils/            # clientCrypto.ts, bip39Wordlist.ts
-├── docs/                     # Architecture, security whitepapers, setup guides
-├── Procfile                  # Heroku web process
-└── package.json              # Monorepo workspaces & scripts
+│   │   ├── app.ts                  # Express app factory, HTTPS Host allowlist, Helmet CSP, CORS, mounted routers
+│   │   ├── database/
+│   │   │   └── connection.ts       # PostgreSQL pool (enforced TLS rejectUnauthorized: true in prod)
+│   │   ├── middleware/
+│   │   │   ├── planAuth.ts         # ES256 Plan-JWT verification (required & optional)
+│   │   │   ├── notFound.ts         # JSON 404 handler ({ error, code })
+│   │   │   └── errorHandler.ts     # Centralized error handler ({ error, code })
+│   │   ├── routes/
+│   │   │   ├── v1Auth.ts           # /v1/auth (OTP, refresh cookie, logout, account delete)
+│   │   │   ├── v1Billing.ts        # /v1/billing (checkout, confirm, Stripe portal)
+│   │   │   ├── v1Webhooks.ts       # /v1/webhooks/stripe (raw body signature verification)
+│   │   │   ├── vault.ts            # /api/vault (10 MB limit, ETag locking, history, delete)
+│   │   │   ├── market.ts           # /api/market (securities, search, FX, metals, BTC price)
+│   │   │   └── document.ts         # /api/document (memory-only consent-gated analyze & enrich)
+│   │   ├── services/               # headlessAuthService, headlessBillingService, planJwtService,
+│   │   │                           # vaultService, vaultRetentionService, emailService,
+│   │   │                           # eodhdService, exchangeRateService, metalPriceService,
+│   │   │                           # bitcoinPriceService, documentAnalysisService
+│   │   ├── utils/                  # allowedOrigins, boundedCache, marketErrors
+│   │   └── __tests__/              # Jest API & unit test suites
+│   ├── database/
+│   │   └── migrations/
+│   │       ├── run-migrations.js   # Consolidated idempotent runner with schema_migrations & SHA-256 checksums
+│   │       └── production_changes/ # 021_headless_auth_billing.sql, 022_vault_blobs.sql, 023_auth_user_locale.sql
+│   ├── .env.example
+│   ├── jest.config.js
+│   ├── tsconfig.json
+│   └── package.json
+├── frontend/                       # Marketing & legal SPA (Vite + React + TS + ESLint)
+├── docs/                           # Architecture & security whitepapers
+├── AGB.txt                         # Terms & Conditions (DE / EN)
+├── Datenschutz.txt                 # Privacy Policy (DE, GDPR / Swiss nDSG)
+├── Procfile                        # web: cd backend && node dist/app.js
+└── package.json                    # Monorepo root workspaces & scripts
 ```
 
-## Quick Start
+---
+
+## Active Scripts
+
+### Root (`stararc/package.json`)
 
 ```bash
-# Install dependencies for root, backend, and frontend
-npm run install:all
-
-# Start backend (port 3004) and frontend (port 3003) concurrently
-npm run dev
-
-# Build backend (tsc) and frontend (tsc + vite build)
-npm run build
+npm run install:all   # Install root and backend dependencies
+npm run dev           # Start backend in watch mode (ts-node / nodemon, port 3004)
+npm run build         # Compile backend TypeScript (backend/dist/)
+npm run start         # Run compiled backend (node dist/app.js)
+npm run test          # Run backend Jest test suite
+npm run migrate       # Run idempotent PostgreSQL headless migrations
 ```
+
+### Backend (`stararc/backend/package.json`)
+
+```bash
+cd backend
+npm run dev           # nodemon --exec ts-node src/app.ts
+npx tsc --noEmit      # Strict TypeScript typecheck
+npm run build         # Compile TypeScript to dist/
+npm run start         # Start dist/app.js
+npm run migrate       # node database/migrations/run-migrations.js
+npx jest --no-cache   # Run all Jest test suites
+```
+
+### Frontend (`stararc/frontend/package.json`)
+
+```bash
+cd frontend
+npm run dev           # Start Vite dev server
+npx tsc --noEmit      # TypeScript typecheck
+npm run lint          # ESLint (--max-warnings 0)
+npm run build         # tsc && vite build
+```
+
+---
+
+## Active API Routes
+
+| Prefix | Endpoints | Purpose |
+|---|---|---|
+| **Health** | `GET /v1/health`, `GET /health` | Service liveness check |
+| **`/v1/auth`** | `POST /otp/request`, `POST /otp/verify`, `POST /refresh`, `POST /logout`, `DELETE /account` | Passwordless 6-digit Email OTP login, rotating 90d `HttpOnly` refresh cookie, ES256 Plan-JWT issuance, self-service cascading account deletion |
+| **`/v1/billing`** | `POST /checkout`, `POST /checkout/confirm`, `POST /portal` | Stripe Checkout for `nova`/`galaxy`, checkout confirmation, Billing Portal |
+| **`/v1/webhooks`** | `POST /stripe` | Signature-verified, idempotent Stripe webhook handler (`stripe_webhook_events`) |
+| **`/api/vault`** | `GET /meta`, `GET /`, `PUT /`, `DELETE /`, `GET /history`, `POST /history/:id/restore` | Zero-Knowledge encrypted vault blob (max 10 MB, `If-Match`/`If-None-Match` ETag locking, 5-version history, `Cache-Control: no-store`, self-service delete) |
+| **`/api/market`** | `GET /prices/health`, `GET /search`, `GET /prices/current/:symbol`, `GET /prices/quote/:symbol`, `GET /prices/metal/:symbol`, `GET /prices/performance/:symbol`, `GET /prices/historical/:symbol`, `POST /prices/batch`, `POST /prices/batch-with-performance`, `GET /prices/:symbol`, `GET /fx`, `GET /fx/supported`, `GET /metals`, `GET /bitcoin/price`, `POST /bitcoin/convert` | Stateless bounded-cache proxies for EODHD securities, FX rates, precious metals, and BTC prices (zero static fallback) |
+| **`/api/document`** | `POST /analyze`, `POST /enrich` | Optional consent-gated (`privacyCheckPassed === 'true'`), memory-only OpenAI Vision statement parser + EODHD position enrichment |
+
+> **Bitcoin Self-Custody Privacy:** xPub and Bitcoin address balance lookups are performed directly client-side in Spaceship against Mempool.space or a user-configured Esplora endpoint — never through `stararc/backend`.
+
+---
+
+## Database Migrations
+
+Run the consolidated, transactional migration runner:
+
+```bash
+npm run migrate
+# equivalent to:
+node backend/database/migrations/run-migrations.js
+```
+
+It creates and tracks `schema_migrations` with SHA-256 checksum verification and applies the ordered headless manifest from `backend/database/migrations/production_changes/`:
+1. `021_headless_auth_billing.sql` — `auth_users`, `auth_otp_codes`, `auth_refresh_tokens`, `billing_subscriptions`, `stripe_webhook_events`
+2. `022_vault_blobs.sql` — `vault_blobs`, `vault_blob_history` (with `ON DELETE CASCADE` from `auth_users`)
+3. `023_auth_user_locale.sql` — `auth_users.locale` (`'de'` / `'en'`)
+
+---
 
 ## Environment Variables
 
-### Backend (`backend/.env`)
+See [`backend/.env.example`](backend/.env.example) for the full, up-to-date list:
+- **Core & DB:** `NODE_ENV`, `PORT`, `DATABASE_URL`, `DATABASE_SSL_CA` / `PGSSLROOTCERT`
+- **Auth & Signing:** `STARARC_JWT_PRIVATE_KEY` (ES256 ECDSA P-256 PEM), `STARARC_JWT_KID`, `OTP_PEPPER` (mandatory ≥ 32 chars in production)
+- **Origins & Host Guard:** `STARARC_ALLOWED_ORIGINS`, `SPACESHIP_URL`, `ALLOWED_HOSTS`
+- **Stripe:** `STRIPE_MODE`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_NOVA_YEARLY`, `STRIPE_PRICE_GALAXY_YEARLY`
+- **Email (Hostpoint SMTP):** `EMAIL_TRANSPORT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `FROM_EMAIL`
+- **Market & Optional Document Scan:** `EODHD_API_TOKEN`, `EXCHANGE_RATE_API_KEY`, `EXCHANGE_RATE_API_URL`, `METAL_PRICE_API_KEY`, `OPENAI_API_KEY`, `OPENAI_TIMEOUT_MS`
 
-```env
-NODE_ENV=development
-PORT=3004
-DATABASE_URL=postgresql://user:password@localhost:5432/stararc
+---
 
-# URLs
-FRONTEND_URL=http://localhost:3003
-BACKEND_URL=http://localhost:3004
-SPACESHIP_URL=http://localhost:3001
-SPACESHIP_API_URL=http://localhost:3002
+## Canonical Subscription Plans
 
-# Auth & Cross-App Secrets
-JWT_SECRET=...
-JWT_EXPIRATION=7d
-CROSS_APP_JWT_SECRET=...
-SPACESHIP_HMAC_SECRET=...
-STARARC_INTERNAL_SECRET=...
-
-# Encryption Keys
-ADMIN_USER_DATA_ENCRYPTION_KEY=...
-EMAIL_HASH_SALT=...
-DEK_SERVER_SECRET=...
-SPACESHIP_AUTH_ENCRYPTION_KEY=...
-
-# Stripe
-STRIPE_MODE=test # or 'live'
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRICE_SPARK_YEARLY=price_...
-STRIPE_PRICE_NOVA_YEARLY=price_...
-STRIPE_PRICE_GALAXY_YEARLY=price_...
-STRIPE_PRICE_APEX_YEARLY=price_...
-STRIPE_NOVA_LAUNCH_PRICE_ID=price_...
-STRIPE_NOVA_LAUNCH_PRICE_ID_LIVE=price_...
-STRIPE_GALAXY_LAUNCH_PRICE_ID=price_...
-STRIPE_GALAXY_LAUNCH_PRICE_ID_LIVE=price_...
-STRIPE_GENESIS_PRICE_ID=price_...
-STRIPE_GENESIS_PRICE_ID_LIVE=price_...
-
-# Email (Hostpoint SMTP in production; Ethereal auto-used in development)
-FROM_EMAIL=noreply@stararc.one
-SMTP_HOST=asmtp.mail.hostpoint.ch
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=...
-SMTP_PASS=...
-
-# Newsletter (Brevo) & Bot Protection (Cloudflare Turnstile)
-BREVO_API_KEY=...
-BREVO_NEWSLETTER_LIST_ID=...
-TURNSTILE_SECRET_KEY=...
-```
-
-### Frontend (`frontend/.env`)
-
-```env
-VITE_API_URL=http://localhost:3004
-VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...
-VITE_TURNSTILE_SITE_KEY=...
-```
-
-## Subscription Plans
-
-All recurring plans are billed **yearly** in USD (defined in `backend/src/services/stripeService.ts`):
-
-| Plan | Price | Highlights |
+| Plan | Price | Scope & Entitlements |
 |---|---|---|
-| **Free** | \$0 | 1 family member, CHF 500K portfolio limit, up to 7 securities |
-| **Spark** | \$90 / year | 2 family members, CHF 1M portfolio limit, up to 12 securities |
-| **Nova** | \$190 / year *(Launch: \$95)* | 4 family members, CHF 3M portfolio limit, up to 50 securities |
-| **Galaxy** | \$390 / year *(Launch: \$195)* | Unlimited family members, portfolio value, and securities |
-| **Apex** | \$1,990 / year | Family offices & advisors, 30+ managed client accounts |
-| **Genesis** | \$1,999 one-time | Lifetime Galaxy access + Genesis Hall of Fame |
+| **Free** | `$0` | Local-first browser storage (IndexedDB), starter portfolio limits, no Cloud Vault Sync, no mortgages, no AI document scanner |
+| **Nova** | `$190 / year` | Zero-Knowledge Cloud Vault Sync (`byo_sync`, `encrypted_backup`), `mortgages`, optional `document_scanner`, expanded family & portfolio limits |
+| **Galaxy** | `$390 / year` | All Nova entitlements + `unlimited_family`, `unlimited_portfolio`, `unlimited_securities`, `priority_support` |
 
-## Deployment (Heroku EU)
+After a paid subscription expires, any existing Cloud Vault enters a **90-day read-only retention period** with a localized **14-day deletion warning email** (sent from day 76) before automated cleanup (guarded by a PostgreSQL advisory lock). Users can also immediately delete their Cloud Vault (`DELETE /api/vault`) or entire account (`DELETE /v1/auth/account`) at any time.
 
-Heroku builds both apps via the root `heroku-postbuild` script (`backend` TypeScript compile + `frontend` Vite bundle) and runs `Procfile` (`web: cd backend && node dist/app.js`), with Express serving `frontend/dist` in production.
+---
 
 ## Documentation
 
-- [docs/MANAGEMENT_SUMMARY.md](docs/MANAGEMENT_SUMMARY.md) — Platform overview and metrics (StarArc + Spaceship)
-- [docs/LOGIN_METHODS.md](docs/LOGIN_METHODS.md) — Zero-Knowledge vs. legacy Standard Login cryptography
-- [docs/SECURITY_WHITEPAPER.md](docs/SECURITY_WHITEPAPER.md) / [docs/SECURITY_WHITEPAPER_EN.md](docs/SECURITY_WHITEPAPER_EN.md) — Public security whitepapers (DE / EN)
-- [docs/STRIPE_PRODUCTION_SETUP.md](docs/STRIPE_PRODUCTION_SETUP.md) — Stripe live mode and webhook setup
-- [docs/EMAIL_VERIFICATION_SETUP.md](docs/EMAIL_VERIFICATION_SETUP.md) — Hostpoint SMTP email verification setup
-- [backend/database/migrations/README.md](backend/database/migrations/README.md) — Database migrations guide
+- [docs/VAULT_ARCHITECTURE.md](docs/VAULT_ARCHITECTURE.md) — Zero-Knowledge Cloud Vault v2 protocol, ETag locking & retention design
+- [docs/SECURITY_WHITEPAPER_EN.md](docs/SECURITY_WHITEPAPER_EN.md) — Current security & cryptographic architecture whitepaper (EN)
+- [AGB.txt](AGB.txt) — Terms & Conditions (DE / EN)
+- [Datenschutz.txt](Datenschutz.txt) — Privacy Policy (DE, GDPR / Swiss nDSG)

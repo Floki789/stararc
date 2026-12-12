@@ -1,76 +1,120 @@
 import { Request, Response, NextFunction } from 'express';
 
 export interface AppError extends Error {
+  status?: number;
   statusCode?: number;
+  code?: string;
+  type?: string;
   isOperational?: boolean;
 }
 
 export const errorHandler = (
   err: AppError,
-  req: Request,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ): void => {
-  let error = { ...err };
-  error.message = err.message;
+  if (res.headersSent) {
+    return;
+  }
 
-  // Log error for debugging
   if (process.env.NODE_ENV === 'development') {
     console.error('Error:', err);
-  } else {
-    // In production, log to monitoring service
-    console.error('Error ID:', Date.now(), err.message);
+  } else if (process.env.NODE_ENV !== 'test') {
+    console.error('Error ID:', Date.now(), err.name, err.message);
   }
 
-  // Mongoose bad ObjectId
-  if (err.name === 'CastError') {
-    const message = 'Resource not found';
-    error = { ...error, message, statusCode: 404 };
+  // Malformed JSON payload from express.json()
+  if (
+    err instanceof SyntaxError ||
+    err.type === 'entity.parse.failed'
+  ) {
+    res.status(400).json({
+      error: 'Invalid JSON payload',
+      code: 'INVALID_JSON',
+    });
+    return;
   }
 
-  // Mongoose duplicate key
-  if (err.name === 'MongoError' && (err as any).code === 11000) {
-    const message = 'Duplicate field value entered';
-    error = { ...error, message, statusCode: 400 };
+  // Body size limit exceeded
+  if (err.type === 'entity.too.large') {
+    res.status(413).json({
+      error: 'Request payload too large',
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+    return;
   }
 
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const message = Object.values((err as any).errors).map((val: any) => val.message).join(', ');
-    error = { ...error, message, statusCode: 400 };
-  }
-
-  // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    const message = 'Invalid token. Please log in again.';
-    error = { ...error, message, statusCode: 401 };
-  }
-
-  if (err.name === 'TokenExpiredError') {
-    const message = 'Your token has expired. Please log in again.';
-    error = { ...error, message, statusCode: 401 };
-  }
-
-  // PostgreSQL errors
-  if (err.name === 'error' && (err as any).code) {
-    switch ((err as any).code) {
-      case '23505': // unique_violation
-        error = { ...error, message: 'Duplicate entry', statusCode: 400 };
-        break;
-      case '23503': // foreign_key_violation
-        error = { ...error, message: 'Referenced resource not found', statusCode: 400 };
-        break;
-      case '23502': // not_null_violation
-        error = { ...error, message: 'Required field missing', statusCode: 400 };
-        break;
-      default:
-        error = { ...error, message: 'Database error', statusCode: 500 };
+  // Multer upload errors
+  if (err.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({
+        error: 'Uploaded file exceeds the 10 MB size limit',
+        code: 'FILE_TOO_LARGE',
+      });
+      return;
     }
+    res.status(400).json({
+      error: err.message || 'Invalid file upload',
+      code: 'INVALID_UPLOAD',
+    });
+    return;
   }
 
-  res.status(error.statusCode || 500).json({
-    success: false,
-    error: error.message || 'Server Error',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+  // JWT verification errors
+  if (
+    err.name === 'JsonWebTokenError' ||
+    err.name === 'TokenExpiredError' ||
+    err.name === 'NotBeforeError'
+  ) {
+    res.status(401).json({
+      error: 'Invalid or expired token',
+      code: 'INVALID_TOKEN',
+    });
+    return;
+  }
+
+  // PostgreSQL constraint / driver errors
+  const pgCode = typeof err.code === 'string' ? err.code : '';
+  if (pgCode === '23505') {
+    res.status(400).json({
+      error: 'Duplicate entry',
+      code: 'DUPLICATE_ENTRY',
+    });
+    return;
+  }
+  if (pgCode === '23503') {
+    res.status(400).json({
+      error: 'Referenced resource not found',
+      code: 'REFERENCE_NOT_FOUND',
+    });
+    return;
+  }
+  if (pgCode === '23502') {
+    res.status(400).json({
+      error: 'Required field missing',
+      code: 'MISSING_FIELD',
+    });
+    return;
+  }
+
+  const rawStatus = err.statusCode ?? err.status ?? 500;
+  const statusCode =
+    typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600
+      ? rawStatus
+      : 500;
+
+  if (statusCode >= 500) {
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(statusCode).json({
+      error: isProd ? 'Internal server error' : err.message || 'Internal server error',
+      code: typeof err.code === 'string' && err.code ? err.code : 'INTERNAL_ERROR',
+    });
+    return;
+  }
+
+  res.status(statusCode).json({
+    error: err.message || 'Bad request',
+    code: typeof err.code === 'string' && err.code ? err.code : 'BAD_REQUEST',
   });
 };

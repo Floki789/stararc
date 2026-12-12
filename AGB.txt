@@ -1,5 +1,5 @@
 Allgemeine Geschäftsbedingungen (AGB) für Stararc.one
-Gültig ab 20. März 2026
+Gültig ab 12. Dezember 2026
 
 Archimedes SB – Samuel Bumann – Rapperswil-Jona, Schweiz
 Kontakt: info@stararc.one
@@ -8,7 +8,7 @@ Kontakt: info@stararc.one
 
 § 1 Geltungsbereich und Vertragspartner
 
-1.1 Diese Allgemeinen Geschäftsbedingungen gelten für alle Leistungen der Stararc.one Plattform, einer webbasierten Anwendung zur Verwaltung und Organisation von Metadaten im Zusammenhang mit Vermögenswerten, Portfoliostrukturen und Sicherheitsdispositionen. Nutzer von Stararc sind ausdrücklich angewiesen, auf der Plattform keine sicherheitsrelevanten Daten wie Authentifizierungsschlüssel, private Schlüssel, Zugangscodes und andere Daten zu speichern, die den Zugang zu selbst- oder fremdverwahrten Assets ermöglichen.
+1.1 Diese Allgemeinen Geschäftsbedingungen gelten für alle Leistungen der Stararc-Plattform (Marketing-Portal Stararc.one, Headless API api.stararc.one sowie die Local-First-Webanwendung Spaceship unter app.stararc.one / spaceship.stararc.one), einer webbasierten Anwendung zur Verwaltung und Organisation von Vermögens-Metadaten, Portfoliostrukturen und Sicherheitsdispositionen. Nutzer von Stararc sind ausdrücklich angewiesen, auf der Plattform keine sicherheitsrelevanten Daten wie Authentifizierungsschlüssel, private Schlüssel, Zugangscodes oder andere Daten zu speichern, die direkten Zugang zu selbst- oder fremdverwahrten Assets ermöglichen.
 
 1.2 Vertragspartner ist Archimedes SB, ein nach Schweizer Recht organisiertes Unternehmen.
 
@@ -16,122 +16,108 @@ Kontakt: info@stararc.one
 
 § 2 Datenarchitektur und Metadaten-Verwaltung
 
-2.1 Verwaltungstool-Charakter: Stararc.one ist als Verwaltungstool für die Organisation von Metadaten konzipiert und nicht für die direkte Speicherung von Zugangsinformationen zu Assets.
+2.1 Local-First-Verwaltungstool: Spaceship arbeitet nach dem Local-First-Prinzip direkt im Browser des Nutzers (IndexedDB). Stararc.one / api.stararc.one stellt optional Authentifizierung, Abonnement-Abrechnung, einen verschlüsselten Zero-Knowledge Cloud-Vault sowie zustandslose Marktdaten- und optionale Dokumentenscan-Proxies bereit.
 
-2.2 Ausschluss sicherheitsrelevanter Daten: Die Plattform ist ausdrücklich nicht für die Speicherung folgender sicherheitsrelevanter Informationen vorgesehen:
+2.2 Ausschluss sicherheitsrelevanter Zugangsdaten: Die Plattform ist ausdrücklich nicht für die Speicherung folgender sicherheitsrelevanter Informationen vorgesehen:
 * Login-Daten, die Zugang zu Banken, Brokern und Finanzanbietern jeglicher Art ermöglichen
 * Login-Daten zu Passwort-Managern und anderen Applikationen
-* Benutzernamen und Passwörter
+* Benutzernamen und Passwörter von Drittanbietern
 * Zugangsdaten zu Tresoren, Gebäuden etc.
-* Private Keys und Public Keys
-* Seed-Phrasen, Recovery-Phrasen, Passphrasen
+* Private Keys
+* Seed-Phrasen, Recovery-Phrasen und Wallet-Passphrasen von Krypto-Assets
 * Authentifizierungsschlüssel aller Art wie PINs, biometrische Daten etc.
 
-2.3 Metadaten-Management: Die Plattform verwaltet ausschliesslich Metadaten zur Organisation von:
-* Portfoliostrukturen
-* Metadaten zu Wertschriften, Edelmetallen, Krypto-Assets
-* Asset-Kategorien
+2.3 Metadaten-Management: Die Plattform verwaltet Metadaten zur Organisation von:
+* Portfoliostrukturen und Finanzplanung
+* Wertschriften, Edelmetallen, Immobilien, Hypotheken, Vorsorge, Liquidität und Krypto-Assets
 * Budget-Kategorien und Budget-Positionen
-* Finanzinstituten
-* Aufbewahrungsorten (Vaults)
-* Dokumenten-Referenzen (nicht Dokumenteninhalte)
+* Finanzinstituten und Aufbewahrungsorten (Vaults)
+* Dokumenten-Referenzen sowie (optional, nach ausdrücklicher Einwilligung) zustandsloser KI-Extraktion von Positionsdaten aus zugeschnittenen Depotauszügen
+* Optionalen Bitcoin-xPub-Schlüsseln und Derivationspfaden (Abfragen von Guthaben erfolgen direkt client-seitig im Browser gegen Mempool/Esplora-Endpunkte; xPubs und Adressen werden nicht an Stararc-Server übermittelt)
 
-§ 5 Privacy und Datenminimierung
+§ 3 Privacy und Datenminimierung
 
-5.1 Grundprinzip: Privacy-fokussierte Metadatenverwaltung mit strikter Trennung zwischen Organisationsdaten und sicherheitsrelevanten Zugangsinformationen (Privacy by Design).
+3.1 Grundprinzip: Privacy-fokussierte Local-First-Architektur mit strikter Trennung zwischen lokal verarbeiteten, client-seitig verschlüsselten Finanzdaten und minimalen Kontodaten für Authentifizierung und Abrechnung (Privacy by Design).
 
-5.2 Datenfokus: Die Plattform beschränkt sich auf die Speicherung von Metadaten und Organisationsstrukturen ohne Verarbeitung von Dokumenteninhalten oder sicherheitsrelevanten Informationen.
+3.2 Zero-Knowledge Cloud-Vault: Bei Nutzung des optionalen Cloud-Vaults (/api/vault) werden alle Finanz- und Planungsdaten vollständig im Browser des Nutzers als einzelner verschlüsselter Vault-Blob (AES-256-GCM, Schlüsselableitung über PBKDF2-SHA-256 mit 600'000 Iterationen) verschlüsselt, bevor eine Übertragung an den Server erfolgt. Der Server speichert ausschliesslich den verschlüsselten Blob sowie technische Sync-Metadaten (ETag, Grösse, Zeitstempel, bis zu 5 verschlüsselte Vorgängerversionen) und hat zu keinem Zeitpunkt Zugriff auf Schlüsselmaterial oder Klartextdaten.
 
-5.3 Verschlüsselung (Privacy by Design): Alle persönlichen Inhaltsdaten werden vor der Übertragung auf dem Gerät des Nutzers verschlüsselt (AES-256-GCM). Stararc.one verwendet ausschliesslich Privacy Login (Zero-Knowledge): Der Verschlüsselungsschlüssel verbleibt ausschliesslich beim Nutzer — der Server hat zu keinem Zeitpunkt Zugriff auf unverschlüsselte Inhaltsdaten.
+3.3 Optionales Merken des Schlüssels auf dem Gerät (rememberOnDevice): Standardmässig verbleibt der entschlüsselte Vault-Schlüssel ausschliesslich im flüchtigen Arbeitsspeicher (rememberOnDevice = aus). Nur wenn der Nutzer dies ausdrücklich aktiviert, wird der Schlüssel lokal im Browser gespeichert.
 
-5.4 Datenschutzstandards: Einhaltung höchster Schweizer und europäischer Datenschutzgesetze (DSG, EU-DSGVO) sowie vergleichbarer internationaler Standards.
+3.4 Betriebliche Kontodaten: Für Authentifizierung, Abonnementverwaltung und gesetzliche Pflichten speichert Stararc ausschliesslich die normalisierte E-Mail-Adresse (email_normalized), die gewählte Spracheinstellung (locale: de/en), gehashte Einmalcodes/Refresh-Tokens sowie Stripe-Kunden- und Abonnement-Metadaten (Plan, Status, Laufzeitende).
 
-5.5 Betriebliche Klartextdaten: Aus technischen Gründen (Performanz, Datenbankabfragen) werden nicht-persönliche Strukturdaten unverschlüsselt gespeichert, z.B. Abonnement-Status, Asset-Kategorien (nicht Bezeichnungen), Währungscodes, Zeitstempel und App-interne Status-Flags. Diese Daten enthalten keinerlei Rückschlüsse auf die konkrete Vermögenssituation des Nutzers.
+3.5 Datenschutzstandards: Einhaltung der Schweizer und europäischen Datenschutzgesetze (nDSG, EU-DSGVO) gemäss unserer Datenschutzerklärung.
 
-§ 6 Authentifizierung und Nutzersicherheit
+§ 4 Authentifizierung und Nutzersicherheit
 
-6.1 Privacy Login (Zero-Knowledge): Stararc.one verwendet ausschliesslich Privacy Login. Der Server besitzt zu keinem Zeitpunkt den Datenverschlüsselungsschlüssel — ein administrativer Passwort-Reset ist technisch unmöglich. Die Architektur garantiert, dass selbst bei vollständigem Serverzugriff keine Nutzerdaten entschlüsselt werden können.
+4.1 Passwortloses E-Mail-OTP-Verfahren: Die Anmeldung bei Stararc erfolgt passwortlos über einen zeitlich begrenzten 6-stelligen Einmalcode (OTP, gültig für 10 Minuten, maximal 5 Versuche), der per E-Mail über Hostpoint SMTP zugestellt wird. Nach erfolgreicher Verifikation erhält der Client ein rotierendes 90-Tage-Refresh-Token in einem geschützten HttpOnly-, Secure- und SameSite=Strict-Cookie sowie ein mit ES256 signiertes Plan-JWT zur Offline- und API-Berechtigungsprüfung.
 
-6.2 Sichere Passwörter: Kryptographisch sichere Verfahren mit verschlüsselter Speicherung nach industriellen Sicherheitsstandards. Passwörter werden niemals gespeichert – ausschliesslich ein BCrypt-Hash.
+4.2 Zero-Knowledge-Vault-Schlüssel & Wiederherstellung: Die Verschlüsselung des Cloud-Vaults erfolgt über ein vom Nutzer gewähltes Vault-Passwort sowie einen client-seitig generierten 128-Bit-Wiederherstellungsschlüssel (Recovery Key). Da der Server zu keinem Zeitpunkt Zugriff auf das Passwort oder den Datenverschlüsselungsschlüssel (DEK) hat, ist ein administrativer Reset technisch unmöglich. Bei Verlust von Vault-Passwort und Recovery Key sind die verschlüsselten Cloud-Vault-Daten unwiederbringlich verloren.
 
-6.3 Verschlüsselte Datenspeicherung: Nutzerdaten werden client-seitig verschlüsselt, bevor sie an den Server übertragen und gespeichert werden. Die Plattform speichert grundsätzlich keine privacy-relevanten Daten im Klartext. Explizit verschlüsselt gespeichert werden beispielsweise:
+4.3 Nutzerverantwortung: Der Nutzer trägt die vollständige Verantwortung für den Schutz seines E-Mail-Postfachs, seines Vault-Passworts, seines Recovery Keys sowie seiner Endgeräte.
 
-   Vermögenswerte und Portfolios:
-   * Bezeichnungen von Wertschriften, Aktien, ETFs, Anleihen
-   * Bitcoin-Setup-Namen und Wallet-Beschreibungen
-   * Edelmetall-Positionen und Produktbezeichnungen
-   * Hardware-Wallet-Namen und Seriennummern
-   * Immobilien-Bezeichnungen und Standorte
-   * Vorsorge-Konten und Anbieter-Namen
+§ 5 Abonnement-Modell und Preisgestaltung
 
-   Budget- und Finanzplanung:
-   * Budget-Kategorien und Positionen-Namen
-   * Finanzinstitutions-Bezeichnungen
-   * Hypotheken-Details und Kreditbezeichnungen
-   * Einnahmen- und Ausgaben-Kategorien
+5.1 Stararc bietet ein einheitliches 3-Stufen-Modell an:
+* Free (kostenlos): Local-First-Nutzung im Browser (IndexedDB) mit Basis-Portfoliolimits, ohne Cloud-Vault-Sync, ohne Hypotheken-Modul und ohne KI-Dokumentenscanner.
+* Nova ($190 / Jahr): Zero-Knowledge Cloud-Vault-Sync, verschlüsseltes Backup, Hypotheken-Verwaltung, optionaler KI-Dokumentenscanner und erweiterte Portfolio- und Familienlimits.
+* Galaxy ($390 / Jahr): Alle Funktionen von Nova mit unbegrenzter Anzahl an Familienmitgliedern, Portfolios, Wertschriften und Einträgen sowie Priority Support.
 
-   Organisationsstrukturen:
-   * Vault-Namen und Aufbewahrungsort-Details
-   * Dokumenten-Referenzen und Notizen
-   * Asset-Kategorien und Gruppierungen
-   * Benutzerdefinierte Institutionen und Anbieter
+5.2 Aktuelle Preise und Leistungsumfang sind auf der Website sowie in der App einsehbar. Preisänderungen für bestehende Abonnements werden mindestens 30 Tage im Voraus per E-Mail kommuniziert.
 
-   Beträge, Mengen, Beschreibungen und Kommentare werden ebenfalls verschlüsselt gespeichert.
+§ 6 Zahlungsbedingungen
 
-6.4 Nutzerverantwortung: Der Nutzer trägt die vollständige Verantwortung für die Sicherung seiner Anmeldedaten und seiner 6 BIP39-Wiederherstellungswörter.
+6.1 Die Abrechnung erfolgt über Stripe (Stripe, Inc., USA) mit Unterstützung für gängige Kreditkarten und Zahlungsmethoden.
 
-6.5 Wiederherstellung: Da Stararc.one ausschliesslich Privacy Login verwendet, ist ein administrativer Passwort-Reset technisch unmöglich. Nur der Nutzer kann seine Daten mit seinem Passwort oder seinen 6 BIP39-Wiederherstellungswörtern entschlüsseln. Bei Verlust beider sind die Daten unwiederbringlich verloren.
+6.2 Abonnements verlängern sich automatisch um die gewählte Abrechnungsperiode (jährlich), sofern sie nicht vor Ablauf über das Stripe-Kundenportal gekündigt werden.
 
-§ 7 Abonnement-Modell und Preisgestaltung
+6.3 Bei Zahlungsausfall (Status past_due) gilt eine 7-tägige Kulanzfrist für automatische Zahlungswiederholungen. Nach Ablauf dieser Frist fällt der Account auf den Free-Plan zurück und ein bestehender Cloud-Vault wechselt in den schreibgeschützten Aufbewahrungsmodus gemäss § 8.
 
-7.1 Die Plattform wird über verschiedene Abonnement-Pläne angeboten, deren aktuelle Preise und Leistungsumfang auf der Website einsehbar sind.
-7.2 Preisänderungen werden mindestens 30 Tage im Voraus kommuniziert.
+§ 7 Optionale Drittanbieter-Dienste (Marktdaten & KI-Dokumentenscanner)
 
-§ 8 Zahlungsbedingungen
+7.1 Marktdaten-Proxies: Kurs-, Wechselkurs- und Edelmetallabfragen werden über zustandslose Proxies (EODHD, Wechselkurs- und Edelmetall-APIs) bereitgestellt. Dabei werden keine Benutzerkennungen oder Bestandsmengen an Marktdatenanbieter übermittelt.
 
-8.1 Die Abrechnung erfolgt über bewährte Payment-Services (Stripe) mit Unterstützung für Schweizer und internationale Banken sowie gängige Zahlungsmethoden.
-8.2 Abonnements verlängern sich automatisch, können aber jederzeit auf Ende der laufenden Subscription gekündigt werden.
-8.3 Bei Zahlungsausfall erfolgt eine Sperrung nach angemessener Kulanzfrist.
+7.2 Optionaler KI-Dokumentenscanner: Nutzer können optional Depotauszüge analysieren lassen (POST /api/document/analyze). Die Nutzung erfordert vor jeder Analyse eine ausdrückliche Datenschutz-Einwilligung (privacyCheckPassed). Die Bildverarbeitung erfolgt ausschliesslich zustandslos im Arbeitsspeicher (keine Speicherung auf Server-Datenträgern oder in Datenbanken) unter Einsatz der OpenAI Vision API. Nutzer sind angehalten, personenbezogene Angaben (z.B. Name, Kontonummer, Adresse) vor dem Upload mittels Zuschneidefunktion zu entfernen.
+
+§ 8 Kündigung, 90-Tage-Aufbewahrung und Selbstbedienungs-Löschung
+
+8.1 Beide Parteien können ein kostenpflichtiges Abonnement jederzeit zum Ende der laufenden Abrechnungsperiode kündigen.
+
+8.2 90-Tage-Aufbewahrung im Read-Only-Modus: Nach Ablauf eines gekündigten oder ausgelaufenen kostenpflichtigen Abonnements bleibt ein bestehender verschlüsselter Cloud-Vault für 90 Tage im schreibgeschützten Modus (Read-Only) erhalten, damit der Nutzer seine Daten exportieren oder das Abonnement reaktivieren kann. Spätestens 14 Tage vor der automatischen Löschung (ab Tag 76) sendet Stararc eine Warn-E-Mail in der hinterlegten Sprache des Nutzers. Nach Ablauf der 90 Tage und der 14-tägigen Warnfrist wird der Cloud-Vault inklusive Versionshistorie unwiderruflich gelöscht.
+
+8.3 Sofortige Selbstbedienungs-Löschung: Nutzer können jederzeit unmittelbar in der App:
+* ihren verschlüsselten Cloud-Vault samt aller Vorgängerversionen löschen (DELETE /api/vault), und/oder
+* ihr gesamtes Stararc-Konto inklusive Authentifizierungsdaten, Refresh-Tokens und Cloud-Vault kaskadierend und unwiderruflich löschen (DELETE /v1/auth/account).
+
+8.4 Nach vollständiger Löschung besteht kein Anspruch auf Wiederherstellung von Cloud-Vault-Daten. Gesetzliche Aufbewahrungspflichten für Rechnungsbelege (10 Jahre gemäss OR Art. 958f) bleiben unberührt.
 
 § 9 Haftungsbeschränkung
 
 9.1 Haftungsbegrenzung: Die Schadenersatzpflicht ist bei leichter Fahrlässigkeit auf die Höhe der vom betroffenen Nutzer effektiv gezahlten jährlichen Abonnementgebühr beschränkt.
-9.2 Metadaten-Charakter: Da Stararc.one nur Metadaten verwaltet und keine sicherheitsrelevanten Daten speichert, ist die Haftung für Datenverluste entsprechend begrenzt.
-9.3 Keine Anlageberatung: Die Plattform bietet keine Anlageberatung.
 
-§ 10 Kündigung und Datenlöschung
+9.2 Metadaten- und Local-First-Charakter: Da Stararc keine Vermögenswerte verwahrt und keine Zugangsdaten zu Assets speichert, ist die Haftung für Datenverluste – insbesondere bei Verlust des Vault-Passworts und Recovery Keys – ausgeschlossen bzw. im gesetzlich zulässigen Umfang beschränkt.
 
-10.1 Beide Parteien können das Abonnement jederzeit zum Ende der laufenden Abrechnungsperiode kündigen.
-10.2 Datenlöschung: Bei Kündigung werden alle nutzerspezifischen Daten, Metadaten und Organisationsstrukturen sofort unwiderruflich gelöscht.
-10.3 Nach der Kündigung besteht kein Anspruch auf Wiederherstellung von Nutzerdaten früherer Abonnements.
+9.3 Keine Anlageberatung: Die Plattform bietet keine Anlage-, Steuer- oder Rechtsberatung. Marktdaten und Simulationen dienen ausschliesslich zu Informations- und Planungszwecken.
 
-§ 11 Technische Anforderungen und Verfügbarkeit
+§ 10 Technische Anforderungen und Verfügbarkeit
 
-11.1 Browser-Anforderungen: Moderner, aktueller Browser mit JavaScript-Unterstützung erforderlich.
-11.2 Service-Level: Der Service wird "as-is" bereitgestellt ohne Garantie für ununterbrochene Verfügbarkeit.
+10.1 Browser-Anforderungen: Moderner, aktueller Browser mit JavaScript-, WebCrypto- und IndexedDB-Unterstützung erforderlich.
+
+10.2 Service-Level: Der Service wird „as-is“ bereitgestellt ohne Garantie für unterbrechungsfreie Verfügbarkeit.
+
+§ 11 Newsletter und Kommunikation
+
+11.1 Betriebsnotwendige E-Mails (z.B. 6-stellige Login-Codes, 14-Tage-Löschwarnungen für den Cloud-Vault, wesentliche Vertrags- oder Datenschutzänderungen) werden im Rahmen der Vertragserfüllung versandt.
+
+11.2 Die Anmeldung zu einem optionalen Newsletter erfolgt ausschliesslich freiwillig mit ausdrücklicher Einwilligung und kann jederzeit widerrufen werden (Abmeldelink oder per E-Mail an info@stararc.one).
 
 § 12 Schweizer Recht und Gerichtsstand
 
 12.1 Es gilt ausschliesslich Schweizer Recht.
 12.2 Gerichtsstand ist Rapperswil-Jona, Schweiz.
 
-§ 13 Newsletter und SMS-Marketing
-
-13.1 Einwilligung: Die Anmeldung zum Newsletter oder SMS-Dienst von Stararc erfolgt ausschliesslich auf freiwilliger Basis mit ausdrücklicher Einwilligung. Die Einwilligung ist keine Bedingung für den Abschluss eines Abonnements.
-
-13.2 Inhalt: Wir senden Informationen über unsere Dienstleistungen, Neuigkeiten und relevante Themen. Werbliche Inhalte werden nur im Rahmen des abonnierten Dienstes versandt.
-
-13.3 SMS-Marketing: Durch die Anmeldung zum SMS-Dienst stimmen Sie dem Erhalt wiederkehrender automatisierter Marketing- und Informationsnachrichten zu. Nachrichten werden an die bei der Registrierung angegebene Mobiltelefonnummer gesendet. Die Häufigkeit der Nachrichten variiert; es können Ihre üblichen Nachrichten- und Datengebühren anfallen. Mobilfunkanbieter haften nicht für verspätete oder nicht zugestellte Nachrichten.
-
-13.4 Abmeldung: Sie können sich jederzeit abmelden – per Abmeldelink in jeder E-Mail, per SMS mit dem Befehl „STOPP", oder per E-Mail an info@stararc.one.
-
-13.5 Nummernübertragung: Vor Änderung oder Übertragung Ihrer Mobiltelefonnummer sind Sie verpflichtet, das SMS-Abo zu kündigen oder uns unter info@stararc.one zu informieren.
-
-13.6 Dienstleister: Für den Versand nutzen wir Mailchimp (Intuit Inc., USA) gemäss den geltenden Datenschutzbestimmungen und EU-Standardvertragsklauseln.
-
 ────────────────────────────────────────────────────────
 Terms and Conditions (T&C) for Stararc.one
-Effective March 20, 2026
+Effective December 12, 2026
 
 Archimedes SB – Samuel Bumann – Rapperswil-Jona, Switzerland
 Contact: info@stararc.one
@@ -140,123 +126,108 @@ Contact: info@stararc.one
 
 § 1 Scope and Contracting Party
 
-1.1 These Terms and Conditions apply to all services of the Stararc.one platform, a web-based application for managing and organizing metadata related to assets, portfolio structures and security arrangements. Users of Stararc are explicitly instructed not to store security-relevant data such as authentication keys, private keys, access codes and other data that enable access to self-custody or third-party custody assets on the platform.
+1.1 These Terms and Conditions apply to all services of the Stararc platform (the Stararc.one marketing site, the headless API at api.stararc.one, and the local-first Spaceship web application at app.stararc.one / spaceship.stararc.one), a web-based application for managing and organizing wealth metadata, portfolio structures, and security arrangements. Users of Stararc are explicitly instructed not to store security-relevant data such as authentication keys, private keys, access codes, or other credentials that grant direct access to self-custody or third-party custody assets.
 
 1.2 The contracting party is Archimedes SB, a company organized under Swiss law.
 
-1.3 These Terms and Conditions apply exclusively. Deviating conditions of the customer are not recognized.
+1.3 These Terms and Conditions apply exclusively. Deviating customer terms are not recognized.
 
 § 2 Data Architecture and Metadata Management
 
-2.1 Management Tool Character: Stararc.one is designed as a management tool for organizing metadata and not for direct storage of access information to assets.
+2.1 Local-First Management Tool: Spaceship operates local-first directly inside the user's browser (IndexedDB). Stararc.one / api.stararc.one optionally provides authentication, subscription billing, an encrypted Zero-Knowledge Cloud Vault, and stateless market-data and optional document-scan proxies.
 
-2.2 Exclusion of Security-Relevant Data: The platform is explicitly not intended for storing the following security-relevant information:
-* Login data that enables access to banks, brokers and financial service providers of any kind
-* Login data for password managers and other applications
-* Usernames and passwords
-* Access data to vaults, buildings etc.
-* Private keys and public keys
-* Seed phrases, recovery phrases, passphrases
-* Authentication keys of all kinds such as PINs, biometric data etc.
+2.2 Exclusion of Security-Relevant Credentials: The platform is explicitly not intended for storing:
+* Login credentials granting access to banks, brokers, or financial service providers
+* Credentials for password managers or third-party applications
+* Access codes to physical vaults, safes, or buildings
+* Private keys
+* Cryptocurrency seed phrases, recovery phrases, or wallet passphrases
+* PINs, biometric data, or authentication secrets of any kind
 
-2.3 Metadata Management: The platform exclusively manages metadata for organizing:
-* Portfolio structures
-* Metadata for securities, precious metals, crypto assets
-* Asset categories
-* Budget categories and budget items
-* Financial institutions
-* Storage locations (vaults)
-* Document references (not document contents)
+2.3 Metadata Management: The platform manages organizational metadata for:
+* Portfolio structures and financial planning scenarios
+* Securities, precious metals, real estate, mortgages, retirement accounts, liquidity, and crypto assets
+* Budget categories and items
+* Financial institutions and storage locations (vaults)
+* Document references and (optionally, with explicit user consent) stateless AI extraction of position lines from cropped brokerage statements
+* Optional Bitcoin xPub keys and derivation paths (balance lookups are executed directly client-side from the browser against Mempool/Esplora endpoints; xPubs and derived addresses are never sent to Stararc servers)
 
-§ 5 Privacy and Data Minimization
+§ 3 Privacy and Data Minimization
 
-5.1 Core Principle: Privacy-focused metadata management with strict separation between organizational data and security-relevant access information (Privacy by Design).
+3.1 Core Principle: Privacy-focused local-first architecture with strict separation between locally processed, client-side encrypted financial data and minimal account data for authentication and billing (Privacy by Design).
 
-5.2 Data Focus: The platform is limited to storing metadata and organizational structures without processing document contents or security-relevant information.
+3.2 Zero-Knowledge Cloud Vault: When using the optional Cloud Vault (/api/vault), all financial and planning data is encrypted inside the user's browser into a single encrypted vault blob (AES-256-GCM with PBKDF2-SHA-256 key derivation at 600,000 iterations) before transmission. The server stores only the encrypted ciphertext blob plus technical sync metadata (ETag, size, timestamps, up to 5 encrypted history snapshots) and never has access to encryption keys or plaintext content.
 
-5.3 Encryption (Privacy by Design): All personal content data is encrypted on the user's device before transmission using AES-256-GCM. Stararc.one exclusively uses Privacy Login (Zero-Knowledge): the encryption key remains solely with the user — the server has no access to unencrypted content data at any time.
+3.3 Optional Device Key Remembering (rememberOnDevice): By default, the unlocked vault key remains solely in volatile memory (rememberOnDevice = off). Only if explicitly enabled by the user is the key remembered locally on the device.
 
-5.4 Data Protection Standards: Compliance with the highest Swiss and European data protection laws (DSG, EU-GDPR) as well as comparable international standards.
+3.4 Operational Account Data: For authentication, billing, and legal compliance, Stararc stores only the normalized email address (email_normalized), preferred language (locale: de/en), hashed one-time codes/refresh tokens, and Stripe customer/subscription metadata (plan, status, current period end).
 
-5.5 Operational Plain-Text Data: For technical reasons (performance, database queries), non-personal structural data is stored unencrypted – e.g. subscription status, asset categories (not names), currency codes, timestamps and app-internal status flags. This data contains no information about the user's specific financial situation.
+3.5 Data Protection Standards: Compliance with the Swiss Federal Act on Data Protection (nDSG) and EU GDPR as detailed in our Privacy Policy.
 
-§ 6 Authentication and User Security
+§ 4 Authentication and User Security
 
-6.1 Privacy Login (Zero-Knowledge): Stararc.one exclusively uses Privacy Login. The server never holds the data encryption key — an administrative password reset is technically impossible. The architecture guarantees that even with full server access, no user data can be decrypted.
+4.1 Passwordless Email OTP: Authentication uses a time-limited 6-digit one-time passcode (OTP, valid for 10 minutes, max 5 attempts) delivered via email through Hostpoint SMTP. Upon verification, the client receives a rotating 90-day refresh token stored in an HttpOnly, Secure, SameSite=Strict cookie alongside an ES256-signed Plan-JWT for offline and API entitlement verification.
 
-6.2 Secure Passwords: Cryptographically secure procedures with encrypted storage according to industry security standards. Passwords are never stored – only a BCrypt hash.
+4.2 Zero-Knowledge Vault Key & Recovery: Cloud Vault encryption uses a user-chosen vault password and a client-generated 128-bit Base32 recovery key. Because the server never holds the password or data encryption key (DEK), an administrative reset is technically impossible. Losing both the vault password and recovery key results in permanent inability to decrypt the Cloud Vault.
 
-6.3 Encrypted Data Storage: User data is encrypted client-side before being transmitted to and stored on the server. The platform fundamentally stores no privacy-relevant data in plain text. Examples of explicitly encrypted data include:
+4.3 User Responsibility: The user is solely responsible for safeguarding their email account, vault password, recovery key, and devices.
 
-   Assets and Portfolios:
-   * Designations of securities, stocks, ETFs, bonds
-   * Bitcoin setup names and wallet descriptions
-   * Precious metal positions and product designations
-   * Hardware wallet names and serial numbers
-   * Real estate designations and locations
-   * Retirement accounts and provider names
+§ 5 Subscription Model and Pricing
 
-   Budget and Financial Planning:
-   * Budget categories and item names
-   * Financial institution designations
-   * Mortgage details and loan designations
-   * Income and expense categories
+5.1 Stararc offers a unified 3-tier model:
+* Free ($0): Local-first usage in the browser (IndexedDB) with starter portfolio limits; excludes Cloud Vault Sync, mortgages, and AI document scanner.
+* Nova ($190 / year): Zero-Knowledge Cloud Vault Sync, encrypted backup, mortgage management, optional AI document scanner, and expanded family/portfolio limits.
+* Galaxy ($390 / year): All Nova features with unlimited family members, portfolios, securities, and records, plus priority support.
 
-   Organizational Structures:
-   * Vault names and storage location details
-   * Document references and notes
-   * Asset categories and groupings
-   * Custom institutions and providers
+5.2 Current pricing and plan scopes are displayed on the website and inside the app. Price changes for existing subscriptions are communicated at least 30 days in advance via email.
 
-   Amounts, quantities, descriptions and comments are also stored encrypted.
+§ 6 Payment Terms
 
-6.4 User Responsibility: The user bears full responsibility for securing their login credentials and their 6 BIP39 recovery words.
+6.1 Billing is processed through Stripe (Stripe, Inc., USA).
 
-6.5 Recovery: Since Stararc.one exclusively uses Privacy Login, an administrative password reset is technically impossible. Only the user can decrypt their data using their password or their 6 BIP39 recovery words. If both are lost, the data is irrecoverably lost.
+6.2 Paid subscriptions renew automatically on an annual basis unless canceled prior to renewal via the Stripe Customer Portal.
 
-§ 7 Subscription Model and Pricing
+6.3 In the event of payment failure (past_due status), a 7-day grace period applies for payment retries. After the grace period expires, the account reverts to the Free plan and any existing Cloud Vault enters the read-only retention period under § 8.
 
-7.1 The platform is offered through various subscription plans, whose current prices and scope of services can be viewed on the website.
-7.2 Price changes will be communicated at least 30 days in advance.
+§ 7 Optional Third-Party Services (Market Data & AI Document Scanner)
 
-§ 8 Payment Terms
+7.1 Market Data Proxies: Securities quotes, foreign exchange rates, and precious metal prices are retrieved via stateless server-side proxies (EODHD, FX, and Metals APIs). No user identity or portfolio holdings are transmitted to market data providers.
 
-8.1 Billing is conducted through proven payment services (Stripe) with support for Swiss and international banks as well as common payment methods.
-8.2 Subscriptions renew automatically but can be cancelled at any time at the end of the current subscription period.
-8.3 In case of payment default, access will be suspended after a reasonable grace period.
+7.2 Optional AI Document Scanner: Users may optionally scan brokerage statements (POST /api/document/analyze). Each scan requires explicit privacy consent (privacyCheckPassed). Image processing is strictly stateless and memory-only (zero server disk or database storage) via the OpenAI Vision API. Users are instructed to crop out personal identifiers (name, account number, address) before uploading.
+
+§ 8 Termination, 90-Day Retention & Self-Service Deletion
+
+8.1 Either party may terminate a paid subscription effective at the end of the current billing period.
+
+8.2 90-Day Read-Only Cloud Vault Retention: Following expiration of a canceled or lapsed paid subscription, any existing encrypted Cloud Vault is retained in read-only mode for 90 days so the user may export their data or resubscribe. At least 14 days prior to automatic deletion (starting day 76), Stararc sends a deletion warning email in the user's stored locale. After 90 days and the 14-day warning window have elapsed, the Cloud Vault and its version history are permanently deleted.
+
+8.3 Immediate Self-Service Deletion: At any time directly in the application, users may:
+* Delete their encrypted Cloud Vault and all history versions immediately (DELETE /api/vault), and/or
+* Delete their entire Stararc account including authentication records, refresh tokens, and cascading Cloud Vault data (DELETE /v1/auth/account).
+
+8.4 Once deleted, Cloud Vault data cannot be restored. Statutory retention obligations for billing invoices (10 years under Swiss Code of Obligations Art. 958f) remain unaffected.
 
 § 9 Limitation of Liability
 
-9.1 Liability Limitation: Liability for damages due to slight negligence is limited to the amount of the annual subscription fee actually paid by the affected user.
-9.2 Metadata Character: Since Stararc.one only manages metadata and does not store security-relevant data, liability for data loss is correspondingly limited.
-9.3 No Investment Advice: The platform does not provide investment advice.
+9.1 Liability Limitation: Liability for slight negligence is limited to the annual subscription fee actually paid by the affected user.
 
-§ 10 Termination and Data Deletion
+9.2 Metadata & Local-First Nature: Because Stararc neither custodies assets nor stores asset access credentials, liability for data loss — including loss of vault password and recovery key — is excluded to the fullest extent permitted by law.
 
-10.1 Both parties may terminate the subscription at any time at the end of the current billing period.
-10.2 Data Deletion: Upon termination, all user-specific data, metadata and organizational structures will be immediately and irrevocably deleted.
-10.3 After termination, there is no entitlement to restoration of user data from previous subscriptions.
+9.3 No Investment Advice: The platform does not provide investment, tax, or legal advice. Market data and simulations are for informational and planning purposes only.
 
-§ 11 Technical Requirements and Availability
+§ 10 Technical Requirements and Availability
 
-11.1 Browser Requirements: Modern, up-to-date browser with JavaScript support required.
-11.2 Service Level: The service is provided "as-is" without guarantee of uninterrupted availability.
+10.1 Browser Requirements: A modern, up-to-date browser supporting JavaScript, Web Crypto API, and IndexedDB is required.
+
+10.2 Service Level: The service is provided "as-is" without any guarantee of uninterrupted availability.
+
+§ 11 Newsletter and Communications
+
+11.1 Transactional emails (such as 6-digit login OTPs, 14-day Cloud Vault deletion warnings, and material legal or privacy notices) are sent as necessary for contract performance.
+
+11.2 Optional newsletter subscriptions are strictly voluntary, require explicit consent, and may be revoked at any time via the unsubscribe link or by emailing info@stararc.one.
 
 § 12 Swiss Law and Jurisdiction
 
 12.1 Swiss law applies exclusively.
 12.2 Place of jurisdiction is Rapperswil-Jona, Switzerland.
-
-§ 13 Newsletter and SMS Marketing
-
-13.1 Consent: Subscription to the Stararc newsletter or SMS service is entirely voluntary and requires your explicit consent. Consent is not a condition for purchasing a subscription.
-
-13.2 Content: We send information about our services, news and relevant topics. Promotional content is only sent within the scope of the subscribed service.
-
-13.3 SMS Marketing: By subscribing to the SMS service, you agree to receive recurring automated marketing and informational text messages. Messages are sent to the mobile phone number provided at registration. Message frequency varies; standard message and data rates may apply. Carriers are not liable for delayed or undelivered messages.
-
-13.4 Opt-Out: You may unsubscribe at any time – via the unsubscribe link in any message, by replying STOP to any SMS, or by emailing info@stararc.one.
-
-13.5 Number Transfer: Before changing or transferring your mobile phone number, you are required to cancel the SMS subscription or notify us at info@stararc.one.
-
-13.6 Service Provider: We use Mailchimp (Intuit Inc., USA) for sending, in accordance with applicable data protection regulations and EU Standard Contractual Clauses.

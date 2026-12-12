@@ -55,7 +55,7 @@ export class EmailService {
       this.transporter = nodemailer.createTransport({
         jsonTransport: true,
       });
-      console.log('🧪 Development mode: Simulated local email transport active (OTP codes printed to terminal)');
+      console.log('🧪 Development mode: Simulated local email transport active (JSON transport)');
       this.ready = Promise.resolve();
     }
   }
@@ -1168,12 +1168,7 @@ export class EmailService {
     try {
       const info = await this.transporter.sendMail(mailOptions);
       if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
-        console.log('\n========================================');
-        console.log('📧 [SIMULATED OTP EMAIL - LOCAL DEV]');
-        console.log(`To:     ${email}`);
-        console.log(`Locale: ${lang}`);
-        console.log(`Code:   ${formattedCode} (${code})`);
-        console.log('========================================\n');
+        console.log(`📧 [LOCAL DEV] OTP email dispatched (locale=${lang})`);
         const previewUrl = nodemailer.getTestMessageUrl(info);
         if (previewUrl) {
           console.log(`🔗 Ethereal Preview URL: ${previewUrl}`);
@@ -1194,7 +1189,8 @@ export class EmailService {
   ): Promise<void> {
     await this.ensureReady();
     const lang = locale.toLowerCase().startsWith('en') ? 'en' : 'de';
-    const appUrl = process.env.SPACESHIP_APP_URL || 'https://app.stararc.one';
+    const appUrl =
+      process.env.SPACESHIP_URL || process.env.SPACESHIP_APP_URL || 'https://app.stararc.one';
 
     const texts = {
       de: {

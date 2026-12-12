@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS auth_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email_normalized TEXT NOT NULL UNIQUE,
   stripe_customer_id TEXT UNIQUE,
+  locale TEXT NOT NULL DEFAULT 'de' CHECK (locale IN ('de', 'en')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

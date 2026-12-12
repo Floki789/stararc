@@ -995,14 +995,41 @@
       }
     }
   },
+  "home": {
+    "whatToExpect": "Was dich erwartet",
+    "goToSection": "Zum Abschnitt",
+    "highlights": {
+      "completeWealth": {
+        "title": "Vollständiges Vermögen",
+        "desc": "Alle Anlageklassen in einer Übersicht — Depots, Immobilien, Bitcoin, Vorsorge und mehr."
+      },
+      "zeroKnowledge": {
+        "title": "Zero-Knowledge Privacy",
+        "desc": "Deine Daten werden im Browser verschlüsselt. Nur du hältst den Schlüssel."
+      },
+      "futurePlanning": {
+        "title": "Zukunftsplanung",
+        "desc": "Pensionierung, Lebensphasen und Monte-Carlo-Simulation für deine Finanzprognose."
+      },
+      "guidedAssistants": {
+        "title": "Geführte Assistenten",
+        "desc": "Profil, Vermögen und Planung — drei Assistenten führen dich Schritt für Schritt."
+      },
+      "bitcoin": {
+        "title": "Bitcoin",
+        "desc": "Bitcoin als eigene Asset Klasse – auf Augenhöhe mit Aktien, Immobilien und Edelmetallen."
+      }
+    }
+  },
   "plans": {
     "title": "Pläne & Preise",
     "subtitle": "Wähle den perfekten Plan für deine Bedürfnisse",
-    "headerText": "Alle Pläne beinhalten 30 Tage kostenlose Testphase • Jährliche Abrechnung • Jederzeit kündbar",
+    "chooseTitle": "Wähle deinen Plan",
+    "chooseSubtitle": "Wähle den Plan, der zu deinen Bedürfnissen passt",
+    "headerText": "Lokal kostenlos starten oder mit Nova & Galaxy Zero-Knowledge Cloud-Sync nutzen • Jährliche Abrechnung • Jederzeit kündbar",
     "perYear": "pro Jahr",
-    "launchSpecial": "🔥 Launch Special",
-    "discount": "50% RABATT",
-    "freeTrial": "30 Tage kostenlos testen",
+    "freeForever": "Kostenlos & lokal",
+    "localOnly": "Lokal im Browser (IndexedDB)",
     "annualBilling": "Jährliche Abrechnung",
     "currentPlan": "Aktueller Plan",
     "popular": "Beliebt",
@@ -1010,39 +1037,42 @@
     "activePlan": "Aktiver Plan",
     "notAvailable": "Nicht verfügbar",
     "loading": "Laden...",
-    "launchPrice": "— Launch-Preis →",
-    "sameAsSpark": "Gleich wie im Spark-Plan",
     "includedSections": "Enthaltene Sektionen:",
-    "spark": {
-      "name": "Spark",
-      "description": "Für Einzelpersonen mit Start-Portfolios",
-      "button": "Spark wählen",
+    "sharedSections": {
+      "balance": "Vermögens-Sektion",
+      "budget": "Setup-Assistent",
+      "cockpit": "Cockpit",
+      "futurePlanning": "Zukunftsplanung",
+      "login": "Zero-Knowledge Privacy",
+      "bitcoinMatrix": "Self Custody Security Matrix"
+    },
+    "free": {
+      "name": "Free",
+      "price": "Kostenlos",
+      "description": "Für Einzelpersonen — 100% lokal im Browser starten, ganz ohne Account",
+      "button": "Kostenlos starten",
       "features": {
+        "localFirst": "Lokale Datenspeicherung im Browser (ohne Cloud-Sync)",
         "familyMembers": "{{count}} Familienmitglied",
         "securities": "{{count}} Wertpapiere",
         "preciousMetals": "{{count}} Edelmetall",
-        "realEstate": "{{count}} Immobilie & {{mortgages}} Hypothek",
-        "pensionAccounts": "{{count}} Vorsorgekonten",
+        "realEstate": "{{count}} Immobilie (ohne Hypotheken)",
+        "pensionAccounts": "{{count}} Vorsorgekonto",
         "liquidityAccounts": "{{count}} Liquiditätskonten",
-        "budgetCategories": "{{categories}} Budgetkategorien & {{items}} Budgetposten",
         "financialInstitutions": "{{count}} Finanzinstitute",
         "vaults": "{{count}} Tresore (physisch & digital je)",
-        "bitcoinSetups": "{{count}} Bitcoin Single-Sig Setups (ohne Passphrase)",
+        "bitcoinSetups": "{{count}} Bitcoin Single-Sig Setups",
         "wallets": "{{count}} Hardware- & {{count}} Software-Wallets",
-        "backups": "{{count}} Seed- & Deskriptor-Backups je",
-        "balance": "Vermögens-Sektion",
-        "budget": "Setup-Assistent",
-        "cockpit": "Cockpit",
-        "futurePlanning": "Zukunftsplanung",
-        "login": "Privacy Login",
-        "bitcoinMatrix": "Self Custody Security Matrix"
+        "backups": "{{count}} Seed- & Deskriptor-Backups je"
       }
     },
     "nova": {
       "name": "Nova",
-      "description": "Kostenlos registrieren — Early Access",
-      "button": "Kostenlos registrieren",
+      "description": "Zero-Knowledge Cloud-Sync, verschlüsseltes Backup, Hypotheken & AI-Dokumentenscanner",
+      "button": "Nova wählen",
       "features": {
+        "cloudSync": "Zero-Knowledge Cloud-Vault-Sync & verschlüsseltes Backup",
+        "documentScanner": "Optionaler AI-Dokumentenscanner & Hypotheken-Verwaltung",
         "familyMembers": "{{count}} Familienmitglieder",
         "securities": "{{count}} Wertpapiere",
         "preciousMetals": "{{count}} Edelmetalle",
@@ -1059,9 +1089,11 @@
     },
     "galaxy": {
       "name": "Galaxy",
-      "description": "Für Familien, die nach den Sternen greifen",
+      "description": "Unbegrenzte Kapazität für Familien und komplexe Vermögensstrukturen inkl. Priority Support",
       "button": "Galaxy wählen",
       "features": {
+        "cloudSync": "Zero-Knowledge Cloud-Vault-Sync, verschlüsseltes Backup & Priority Support",
+        "documentScanner": "Optionaler AI-Dokumentenscanner & Hypotheken-Verwaltung",
         "familyMembers": "Unbegrenzt Familienmitglieder",
         "securities": "Unbegrenzt Wertpapiere",
         "preciousMetals": "Unbegrenzt Edelmetalle",

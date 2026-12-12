@@ -27,6 +27,13 @@ export class HeadlessApiError extends Error {
 }
 
 export type OtpMode = 'login' | 'upgrade';
+export type UserLocale = 'de' | 'en';
+
+export function normalizeLocale(rawLocale?: string): UserLocale {
+  return typeof rawLocale === 'string' && rawLocale.trim().toLowerCase().startsWith('en')
+    ? 'en'
+    : 'de';
+}
 
 export interface AuthTokenBundle {
   planToken: string;
@@ -75,28 +82,35 @@ export interface HeadlessAuthServiceDeps {
   otpPepper?: string;
 }
 
+const MIN_PRODUCTION_OTP_PEPPER_LENGTH = 32;
+const MAX_PENDING_LOCALES = 5000;
+
 export class HeadlessAuthService {
   private readonly db: Queryable;
   private readonly emailService: Pick<EmailService, 'sendOtpCode'>;
   private readonly planJwtService: PlanJwtService;
   private readonly otpPepper: string;
+  private readonly pendingLocales = new Map<string, UserLocale>();
 
   constructor(deps: HeadlessAuthServiceDeps = {}) {
     this.db = deps.db ?? defaultPool;
     this.emailService = deps.emailService ?? getEmailService();
     this.planJwtService = deps.planJwtService ?? getPlanJwtService();
-    this.otpPepper =
-      deps.otpPepper ??
-      process.env.OTP_PEPPER ??
-      process.env.EMAIL_HASH_SALT ??
-      'dev-insecure-otp-pepper';
 
-    if (
-      process.env.NODE_ENV === 'production' &&
-      !deps.otpPepper &&
-      !process.env.OTP_PEPPER
-    ) {
-      console.warn('⚠️ OTP_PEPPER is not set in production — configure OTP_PEPPER env var!');
+    if (process.env.NODE_ENV === 'production') {
+      const prodPepper = (deps.otpPepper ?? process.env.OTP_PEPPER ?? '').trim();
+      if (prodPepper.length < MIN_PRODUCTION_OTP_PEPPER_LENGTH) {
+        throw new Error(
+          `OTP_PEPPER must be configured with at least ${MIN_PRODUCTION_OTP_PEPPER_LENGTH} characters in production`
+        );
+      }
+      this.otpPepper = prodPepper;
+    } else {
+      this.otpPepper =
+        deps.otpPepper ??
+        process.env.OTP_PEPPER ??
+        process.env.EMAIL_HASH_SALT ??
+        'dev-insecure-otp-pepper';
     }
   }
 
@@ -114,6 +128,16 @@ export class HeadlessAuthService {
       .digest('hex');
   }
 
+  private rememberPendingLocale(emailNormalized: string, locale: UserLocale): void {
+    if (this.pendingLocales.size >= MAX_PENDING_LOCALES && !this.pendingLocales.has(emailNormalized)) {
+      const oldestKey = this.pendingLocales.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.pendingLocales.delete(oldestKey);
+      }
+    }
+    this.pendingLocales.set(emailNormalized, locale);
+  }
+
   public async requestOtp(
     rawEmail: string,
     locale: string = 'de',
@@ -125,6 +149,7 @@ export class HeadlessAuthService {
       throw new HeadlessApiError(400, 'INVALID_EMAIL', 'Please provide a valid email address');
     }
 
+    const normalizedLocale = normalizeLocale(locale);
     const ipHash = this.hashIp(clientIp);
 
     // Per-email and per-IP DB rate limits (15-minute window)
@@ -145,19 +170,25 @@ export class HeadlessAuthService {
       return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
     }
 
-    // In login mode, only send OTP for existing StarArc accounts
+    // In login mode, only send OTP for existing StarArc accounts — return uniform 200 to prevent email enumeration
     if (mode === 'login') {
       const existing = await this.db.query<{ id: string }>(
         `SELECT id FROM auth_users WHERE email_normalized = $1 LIMIT 1`,
         [emailNormalized]
       );
       if (existing.rows.length === 0) {
-        throw new HeadlessApiError(
-          404,
-          'account_not_found',
-          'Für diese E-Mail-Adresse wurde kein StarArc-Konto gefunden.'
-        );
+        return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
       }
+      await this.db.query(
+        `UPDATE auth_users SET locale = $2, updated_at = NOW() WHERE email_normalized = $1`,
+        [emailNormalized, normalizedLocale]
+      );
+    } else {
+      this.rememberPendingLocale(emailNormalized, normalizedLocale);
+      await this.db.query(
+        `UPDATE auth_users SET locale = $2, updated_at = NOW() WHERE email_normalized = $1`,
+        [emailNormalized, normalizedLocale]
+      );
     }
 
     if (emailCount >= OTP_MAX_PER_EMAIL_WINDOW) {
@@ -182,7 +213,7 @@ export class HeadlessAuthService {
       [emailNormalized, codeHash, OTP_TTL_MINUTES, ipHash]
     );
 
-    await this.emailService.sendOtpCode(emailNormalized, code, locale);
+    await this.emailService.sendOtpCode(emailNormalized, code, normalizedLocale);
 
     return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
   }
@@ -190,7 +221,8 @@ export class HeadlessAuthService {
   public async verifyOtp(
     rawEmail: string,
     rawCode: string,
-    mode: OtpMode = 'login'
+    mode: OtpMode = 'login',
+    locale?: string
   ): Promise<AuthTokenBundle> {
     const emailNormalized = normalizeEmail(rawEmail);
     const code = rawCode.replace(/\s+/g, '').trim();
@@ -224,6 +256,21 @@ export class HeadlessAuthService {
       throw new HeadlessApiError(401, 'INVALID_OTP', 'Invalid or expired verification code');
     }
 
+    // Atomically increment attempts before comparing hash so concurrent brute-force bursts
+    // can never exceed OTP_MAX_ATTEMPTS.
+    const attemptResult = await this.db.query<{ attempts: number }>(
+      `UPDATE auth_otp_codes
+       SET attempts = attempts + 1
+       WHERE id = $1 AND attempts < $2 AND consumed_at IS NULL
+       RETURNING attempts`,
+      [otpRow.id, OTP_MAX_ATTEMPTS]
+    );
+
+    const updatedAttempts = attemptResult.rows[0]?.attempts;
+    if (updatedAttempts === undefined) {
+      throw new HeadlessApiError(401, 'INVALID_OTP', 'Invalid or expired verification code');
+    }
+
     const expectedHash = this.hashOtpCode(emailNormalized, code);
     const expectedBuf = Buffer.from(expectedHash, 'hex');
     const actualBuf = Buffer.from(otpRow.code_hash, 'hex');
@@ -233,19 +280,11 @@ export class HeadlessAuthService {
       crypto.timingSafeEqual(expectedBuf, actualBuf);
 
     if (!isMatch) {
-      const nextAttempts = otpRow.attempts + 1;
-      if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+      if (updatedAttempts >= OTP_MAX_ATTEMPTS) {
         await this.db.query(
           `UPDATE auth_otp_codes
-           SET attempts = attempts + 1, consumed_at = NOW()
-           WHERE id = $1`,
-          [otpRow.id]
-        );
-      } else {
-        await this.db.query(
-          `UPDATE auth_otp_codes
-           SET attempts = attempts + 1
-           WHERE id = $1`,
+           SET consumed_at = NOW()
+           WHERE id = $1 AND consumed_at IS NULL`,
           [otpRow.id]
         );
       }
@@ -265,13 +304,24 @@ export class HeadlessAuthService {
       throw new HeadlessApiError(401, 'INVALID_OTP', 'Invalid or expired verification code');
     }
 
+    const resolvedLocale: UserLocale =
+      typeof locale === 'string' && locale.trim()
+        ? normalizeLocale(locale)
+        : this.pendingLocales.get(emailNormalized) ?? 'de';
+    this.pendingLocales.delete(emailNormalized);
+
     // Only allow creating a new user in 'upgrade' mode; in 'login' mode require existing account
     if (mode === 'upgrade') {
       await this.db.query(
-        `INSERT INTO auth_users (email_normalized)
-         VALUES ($1)
-         ON CONFLICT (email_normalized) DO NOTHING`,
-        [emailNormalized]
+        `INSERT INTO auth_users (email_normalized, locale)
+         VALUES ($1, $2)
+         ON CONFLICT (email_normalized) DO UPDATE SET locale = EXCLUDED.locale, updated_at = NOW()`,
+        [emailNormalized, resolvedLocale]
+      );
+    } else if (typeof locale === 'string' && locale.trim()) {
+      await this.db.query(
+        `UPDATE auth_users SET locale = $2, updated_at = NOW() WHERE email_normalized = $1`,
+        [emailNormalized, resolvedLocale]
       );
     }
 
@@ -293,6 +343,23 @@ export class HeadlessAuthService {
     }
 
     return this.issueTokensForUser(userId);
+  }
+
+  /**
+   * Purge expired or consumed OTP records older than `olderThanHours` (defaults to 24h so the
+   * 15-minute request rate-limit window remains intact).
+   */
+  public async cleanupExpiredOtpCodes(olderThanHours: number = 24): Promise<number> {
+    const safeHours =
+      Number.isFinite(olderThanHours) && olderThanHours >= 0 ? olderThanHours : 24;
+    const res = await this.db.query<{ id: string }>(
+      `DELETE FROM auth_otp_codes
+       WHERE (consumed_at IS NOT NULL AND consumed_at <= NOW() - ($1 * INTERVAL '1 hour'))
+          OR expires_at <= NOW() - ($1 * INTERVAL '1 hour')
+       RETURNING id`,
+      [safeHours]
+    );
+    return res.rowCount ?? res.rows.length;
   }
 
   public async refreshSession(rawRefreshToken: string): Promise<AuthTokenBundle> {

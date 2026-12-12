@@ -14,13 +14,20 @@ import { createV1AuthRouter } from './routes/v1Auth';
 import { createV1BillingRouter } from './routes/v1Billing';
 import { createV1WebhooksRouter } from './routes/v1Webhooks';
 import { createVaultRouter } from './routes/vault';
+import { createMarketRouter } from './routes/market';
+import { createDocumentRouter } from './routes/document';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
-import { getAllowedOrigins } from './utils/allowedOrigins';
-import { HeadlessAuthService } from './services/headlessAuthService';
+import { getAllowedHosts, getAllowedOrigins } from './utils/allowedOrigins';
+import { getHeadlessAuthService, HeadlessAuthService } from './services/headlessAuthService';
 import { HeadlessBillingService } from './services/headlessBillingService';
 import { PlanJwtService } from './services/planJwtService';
 import { VaultService } from './services/vaultService';
+import { EODHDService } from './services/eodhdService';
+import { ExchangeRateService } from './services/exchangeRateService';
+import { MetalPriceService } from './services/metalPriceService';
+import { BitcoinPriceService } from './services/bitcoinPriceService';
+import { DocumentAnalysisService } from './services/documentAnalysisService';
 import { startVaultRetentionScheduler } from './services/vaultRetentionService';
 
 export interface CreateAppOptions {
@@ -29,6 +36,20 @@ export interface CreateAppOptions {
   planJwtService?: PlanJwtService;
   vaultService?: VaultService;
   vaultPutRateLimitPerMinute?: number;
+  otpVerifyRateLimitWindowMs?: number;
+  otpVerifyRateLimitMax?: number;
+  eodhdService?: EODHDService;
+  exchangeRateService?: ExchangeRateService;
+  metalPriceService?: MetalPriceService;
+  bitcoinPriceService?: BitcoinPriceService;
+  documentAnalysisService?: DocumentAnalysisService;
+  marketRateLimitWindowMs?: number;
+  marketRateLimitPerMinute?: number;
+  batchRateLimitPerMinute?: number;
+  documentRateLimitWindowMs?: number;
+  documentRateLimitPerWindow?: number;
+  documentRateLimitPerWindowAnonymous?: number;
+  documentRateLimitPerWindowAuthenticated?: number;
 }
 
 export function createApp(options: CreateAppOptions = {}): express.Express {
@@ -37,7 +58,7 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
   // Trust proxy for accurate client IP & HTTPS detection behind Heroku/reverse proxies
   app.set('trust proxy', 1);
 
-  // Force HTTPS in production
+  // Force HTTPS in production (with strict ALLOWED_HOSTS validation to prevent Host-header open redirects)
   app.use((req, res, next) => {
     if (process.env.NODE_ENV !== 'production') {
       return next();
@@ -45,7 +66,16 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
 
     const isHttps = req.header('x-forwarded-proto') === 'https' || req.secure;
     if (!isHttps) {
-      const httpsUrl = `https://${req.header('host')}${req.url}`;
+      const rawHost = (req.header('host') ?? '').trim().toLowerCase();
+      const allowedHosts = getAllowedHosts();
+      if (!rawHost || !allowedHosts.includes(rawHost)) {
+        return res.status(400).json({
+          error: 'Invalid Host header',
+          code: 'INVALID_HOST',
+        });
+      }
+      const safePath = req.url.startsWith('/') ? req.url : `/${req.url}`;
+      const httpsUrl = `https://${rawHost}${safePath}`;
       return res.redirect(301, httpsUrl);
     }
 
@@ -66,8 +96,10 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     })
   );
 
-  // CORS restricted to configured Spaceship origins
-  app.use(
+  // CORS restricted to configured Spaceship origins:
+  // - /v1/auth allows credentials: true for HttpOnly stararc_refresh cookie
+  // - All other routes (/api/vault, /api/market, /api/document, /v1/billing, /v1/health) keep credentials: false
+  const createCorsMiddleware = (credentials: boolean) =>
     cors({
       origin: (origin, callback) => {
         // Allow server-to-server / curl / Stripe webhooks (no Origin header)
@@ -85,10 +117,19 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'If-Match', 'If-None-Match'],
       exposedHeaders: ['ETag'],
-      credentials: false,
+      credentials,
       maxAge: 86400,
-    })
-  );
+    });
+
+  const authCors = createCorsMiddleware(true);
+  const standardCors = createCorsMiddleware(false);
+
+  app.use((req, res, next) => {
+    if (req.path === '/v1/auth' || req.path.startsWith('/v1/auth/')) {
+      return authCors(req, res, next);
+    }
+    return standardCors(req, res, next);
+  });
 
   app.use(compression());
 
@@ -151,6 +192,12 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     createV1AuthRouter({
       ...(options.authService ? { authService: options.authService } : {}),
       ...(options.planJwtService ? { planJwtService: options.planJwtService } : {}),
+      ...(typeof options.otpVerifyRateLimitWindowMs === 'number'
+        ? { otpVerifyRateLimitWindowMs: options.otpVerifyRateLimitWindowMs }
+        : {}),
+      ...(typeof options.otpVerifyRateLimitMax === 'number'
+        ? { otpVerifyRateLimitMax: options.otpVerifyRateLimitMax }
+        : {}),
     })
   );
   app.use(
@@ -161,6 +208,61 @@ export function createApp(options: CreateAppOptions = {}): express.Express {
     })
   );
   app.use('/v1/webhooks', createV1WebhooksRouter(options.billingService));
+
+  // Stateless Market Data BFF routes (/api/market/*)
+  app.use(
+    '/api/market',
+    createMarketRouter({
+      ...(options.eodhdService ? { eodhdService: options.eodhdService } : {}),
+      ...(options.exchangeRateService
+        ? { exchangeRateService: options.exchangeRateService }
+        : {}),
+      ...(options.metalPriceService
+        ? { metalPriceService: options.metalPriceService }
+        : {}),
+      ...(options.bitcoinPriceService
+        ? { bitcoinPriceService: options.bitcoinPriceService }
+        : {}),
+      ...(typeof options.marketRateLimitWindowMs === 'number'
+        ? { marketRateLimitWindowMs: options.marketRateLimitWindowMs }
+        : {}),
+      ...(typeof options.marketRateLimitPerMinute === 'number'
+        ? { marketRateLimitPerMinute: options.marketRateLimitPerMinute }
+        : {}),
+      ...(typeof options.batchRateLimitPerMinute === 'number'
+        ? { batchRateLimitPerMinute: options.batchRateLimitPerMinute }
+        : {}),
+    })
+  );
+
+  // Stateless Document Scanner Proxy routes (/api/document/*)
+  app.use(
+    '/api/document',
+    createDocumentRouter({
+      ...(options.documentAnalysisService
+        ? { documentAnalysisService: options.documentAnalysisService }
+        : {}),
+      ...(options.planJwtService ? { planJwtService: options.planJwtService } : {}),
+      ...(typeof options.documentRateLimitWindowMs === 'number'
+        ? { documentRateLimitWindowMs: options.documentRateLimitWindowMs }
+        : {}),
+      ...(typeof options.documentRateLimitPerWindow === 'number'
+        ? { documentRateLimitPerWindow: options.documentRateLimitPerWindow }
+        : {}),
+      ...(typeof options.documentRateLimitPerWindowAnonymous === 'number'
+        ? {
+            documentRateLimitPerWindowAnonymous:
+              options.documentRateLimitPerWindowAnonymous,
+          }
+        : {}),
+      ...(typeof options.documentRateLimitPerWindowAuthenticated === 'number'
+        ? {
+            documentRateLimitPerWindowAuthenticated:
+              options.documentRateLimitPerWindowAuthenticated,
+          }
+        : {}),
+    })
+  );
 
   // 404 & global error handler
   app.use(notFound);
@@ -183,6 +285,10 @@ process.on('SIGINT', () => {
 });
 
 if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV === 'production') {
+    // Fail fast at startup if required production auth secrets (e.g. OTP_PEPPER >= 32 chars) are missing
+    getHeadlessAuthService();
+  }
   if (
     process.env.NODE_ENV === 'production' ||
     process.env.ENABLE_VAULT_RETENTION_SWEEP === 'true'

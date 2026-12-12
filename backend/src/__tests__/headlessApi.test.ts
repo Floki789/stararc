@@ -97,6 +97,7 @@ interface UserRow {
   id: string;
   email_normalized: string;
   stripe_customer_id: string | null;
+  locale: 'de' | 'en';
 }
 
 interface OtpRow {
@@ -198,7 +199,22 @@ class InMemoryDb implements Queryable {
       return result(matching.slice(0, 1));
     }
 
-    // Increment OTP attempts + consume
+    // Atomic OTP attempt increment (M-006)
+    if (
+      sql.startsWith(
+        'UPDATE auth_otp_codes SET attempts = attempts + 1 WHERE id = $1 AND attempts < $2'
+      )
+    ) {
+      const [id, maxAttempts] = values as [string, number];
+      const row = this.otps.find(
+        (o) => o.id === id && o.consumed_at === null && o.attempts < maxAttempts
+      );
+      if (!row) return result([]);
+      row.attempts += 1;
+      return result([{ attempts: row.attempts }]);
+    }
+
+    // Increment OTP attempts + consume (legacy fallback)
     if (sql.startsWith('UPDATE auth_otp_codes SET attempts = attempts + 1, consumed_at = NOW()')) {
       const [id] = values as [string];
       const row = this.otps.find((o) => o.id === id);
@@ -209,7 +225,7 @@ class InMemoryDb implements Queryable {
       return result([]);
     }
 
-    // Increment OTP attempts
+    // Increment OTP attempts (legacy fallback)
     if (sql.startsWith('UPDATE auth_otp_codes SET attempts = attempts + 1 WHERE id = $1')) {
       const [id] = values as [string];
       const row = this.otps.find((o) => o.id === id);
@@ -226,7 +242,42 @@ class InMemoryDb implements Queryable {
       return result([{ id: row.id }]);
     }
 
-    // Upsert auth_users
+    // Cleanup expired/consumed OTPs
+    if (sql.startsWith('DELETE FROM auth_otp_codes WHERE (consumed_at IS NOT NULL')) {
+      const [olderThanHours] = values as [number];
+      const cutoff = Date.now() - olderThanHours * 60 * 60 * 1000;
+      const deletedIds: Array<{ id: string }> = [];
+      this.otps = this.otps.filter((o) => {
+        const isExpiredOrConsumed =
+          (o.consumed_at !== null && o.consumed_at.getTime() <= cutoff) ||
+          o.expires_at.getTime() <= cutoff;
+        if (isExpiredOrConsumed) {
+          deletedIds.push({ id: o.id });
+          return false;
+        }
+        return true;
+      });
+      return result(deletedIds);
+    }
+
+    // Upsert auth_users with locale
+    if (sql.startsWith('INSERT INTO auth_users (email_normalized, locale)')) {
+      const [email, locale] = values as [string, 'de' | 'en'];
+      const existing = this.users.find((u) => u.email_normalized === email);
+      if (existing) {
+        existing.locale = locale;
+      } else {
+        this.users.push({
+          id: crypto.randomUUID(),
+          email_normalized: email,
+          stripe_customer_id: null,
+          locale,
+        });
+      }
+      return result([]);
+    }
+
+    // Upsert auth_users (legacy)
     if (sql.startsWith('INSERT INTO auth_users (email_normalized)')) {
       const [email] = values as [string];
       if (!this.users.some((u) => u.email_normalized === email)) {
@@ -234,7 +285,18 @@ class InMemoryDb implements Queryable {
           id: crypto.randomUUID(),
           email_normalized: email,
           stripe_customer_id: null,
+          locale: 'de',
         });
+      }
+      return result([]);
+    }
+
+    // Update user locale
+    if (sql.startsWith('UPDATE auth_users SET locale = $2')) {
+      const [email, locale] = values as [string, 'de' | 'en'];
+      const existing = this.users.find((u) => u.email_normalized === email);
+      if (existing) {
+        existing.locale = locale;
       }
       return result([]);
     }
@@ -501,16 +563,16 @@ describe('Headless StarArc Auth & Billing API (/v1/*)', () => {
     expect(badCors.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('returns 404 account_not_found in login mode for unknown emails on both request and verify', async () => {
-    // Default mode is 'login' -> unknown email returns 404 and sends no email
+  it('returns uniform 200 in login mode for unknown emails (anti-enumeration) while blocking account creation on verify', async () => {
+    // Default mode is 'login' -> unknown email returns uniform 200 and sends NO email (M-006)
     const loginReq = await injectRequest(app, {
       method: 'POST',
       path: '/v1/auth/otp/request',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'unknown@example.com' }),
     });
-    expect(loginReq.status).toBe(404);
-    expect(loginReq.json<{ code: string }>().code).toBe('account_not_found');
+    expect(loginReq.status).toBe(200);
+    expect(loginReq.json()).toEqual({ ok: true, resendAfterSeconds: 60 });
     expect(sentEmails).toHaveLength(0);
 
     // Request OTP in upgrade mode, then attempt verify in login mode -> double guard blocks user creation
@@ -791,5 +853,332 @@ describe('Headless StarArc Auth & Billing API (/v1/*)', () => {
     const refreshed = refreshRes.json<{ plan: PlanTier; planToken: string }>();
     expect(refreshed.plan).toBe('galaxy');
     expect(planJwtService.verifyPlanToken(refreshed.planToken).plan).toBe('galaxy');
+  });
+
+  it('fails fast in production if OTP_PEPPER is missing or shorter than 32 characters (M-006)', () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevPepper = process.env.OTP_PEPPER;
+    process.env.NODE_ENV = 'production';
+    delete process.env.OTP_PEPPER;
+
+    try {
+      expect(
+        () =>
+          new HeadlessAuthService({
+            db,
+            planJwtService,
+            emailService: { sendOtpCode: async () => undefined },
+          })
+      ).toThrow(/OTP_PEPPER/);
+
+      process.env.OTP_PEPPER = 'short-pepper-31-chars-012345678';
+      expect(
+        () =>
+          new HeadlessAuthService({
+            db,
+            planJwtService,
+            emailService: { sendOtpCode: async () => undefined },
+          })
+      ).toThrow(/OTP_PEPPER/);
+
+      process.env.OTP_PEPPER = 'a-very-strong-production-otp-pepper-at-least-32-chars!';
+      expect(
+        () =>
+          new HeadlessAuthService({
+            db,
+            planJwtService,
+            emailService: { sendOtpCode: async () => undefined },
+          })
+      ).not.toThrow();
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      if (prevPepper === undefined) {
+        delete process.env.OTP_PEPPER;
+      } else {
+        process.env.OTP_PEPPER = prevPepper;
+      }
+    }
+  });
+
+  it('enforces atomic attempt cap under concurrent verifyOtp bursts and purges expired/consumed OTPs (M-006)', async () => {
+    const authService = new HeadlessAuthService({
+      db,
+      emailService: {
+        sendOtpCode: async (email, code, locale = 'de') => {
+          sentEmails.push({ email, code, locale });
+        },
+      },
+      planJwtService,
+      otpPepper: 'test-otp-pepper',
+    });
+
+    await authService.requestOtp('burst@example.com', 'en', '10.0.0.1', 'upgrade');
+    const realCode = sentEmails[sentEmails.length - 1]!.code;
+    const wrongCode = realCode === '000000' ? '111111' : '000000';
+
+    // Fire 10 parallel wrong attempts — DB attempts counter must stop strictly at 5
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () =>
+        authService.verifyOtp('burst@example.com', wrongCode, 'upgrade')
+      )
+    );
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+    expect(db.otps[0]!.attempts).toBe(5);
+
+    // Even the correct code is now rejected
+    await expect(
+      authService.verifyOtp('burst@example.com', realCode, 'upgrade')
+    ).rejects.toMatchObject({ statusCode: 401, code: 'INVALID_OTP' });
+
+    // Create a fresh unconsumed OTP and verify cleanupExpiredOtpCodes deletes old ones only
+    await authService.requestOtp('fresh@example.com', 'de', '10.0.0.2', 'upgrade');
+    // Age the consumed burst OTP beyond 24h
+    db.otps[0]!.consumed_at = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const purged = await authService.cleanupExpiredOtpCodes(24);
+    expect(purged).toBe(1);
+    expect(db.otps).toHaveLength(1);
+    expect(db.otps[0]!.email_normalized).toBe('fresh@example.com');
+  });
+
+  it('enforces dedicated rate limit on POST /v1/auth/otp/verify (M-006)', async () => {
+    const authService = new HeadlessAuthService({
+      db,
+      emailService: {
+        sendOtpCode: async (email, code, locale = 'de') => {
+          sentEmails.push({ email, code, locale });
+        },
+      },
+      planJwtService,
+      otpPepper: 'test-otp-pepper',
+    });
+
+    const limitedApp = createApp({
+      authService,
+      planJwtService,
+      otpVerifyRateLimitWindowMs: 60_000,
+      otpVerifyRateLimitMax: 2,
+    });
+
+    for (let i = 0; i < 2; i++) {
+      const res = await injectRequest(limitedApp, {
+        method: 'POST',
+        path: '/v1/auth/otp/verify',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'ratelimit@example.com', code: '123456', mode: 'login' }),
+      });
+      expect(res.status).toBe(401);
+    }
+
+    const blocked = await injectRequest(limitedApp, {
+      method: 'POST',
+      path: '/v1/auth/otp/verify',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ratelimit@example.com', code: '123456', mode: 'login' }),
+    });
+    expect(blocked.status).toBe(429);
+    expect(blocked.json<{ code: string }>().code).toBe('OTP_VERIFY_RATE_LIMITED');
+  });
+
+  it('never logs plaintext 6-digit OTP code to stdout in EmailService.sendOtpCode (M-006)', async () => {
+    const { EmailService } = await import('../services/emailService');
+    const prevEnv = process.env.NODE_ENV;
+    const prevTransport = process.env.EMAIL_TRANSPORT;
+    process.env.NODE_ENV = 'development';
+    process.env.EMAIL_TRANSPORT = 'console';
+
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const svc = new EmailService();
+      await svc.sendOtpCode('privacy@example.com', '654321', 'de');
+      const allLogs = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+      expect(allLogs).not.toContain('654321');
+      expect(allLogs).not.toContain('654 321');
+    } finally {
+      logSpy.mockRestore();
+      process.env.NODE_ENV = prevEnv;
+      if (prevTransport === undefined) {
+        delete process.env.EMAIL_TRANSPORT;
+      } else {
+        process.env.EMAIL_TRANSPORT = prevTransport;
+      }
+    }
+  });
+
+  it('persists user locale during OTP request/account creation (M-012)', async () => {
+    const reqRes = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/otp/request',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'english-user@example.com', locale: 'en', mode: 'upgrade' }),
+    });
+    expect(reqRes.status).toBe(200);
+    const code = sentEmails[sentEmails.length - 1]!.code;
+
+    const verifyRes = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/otp/verify',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'english-user@example.com', code, mode: 'upgrade' }),
+    });
+    expect(verifyRes.status).toBe(200);
+    const user = db.users.find((u) => u.email_normalized === 'english-user@example.com');
+    expect(user?.locale).toBe('en');
+
+    // Subsequent login request with German locale updates persisted locale
+    await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/otp/request',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'english-user@example.com', locale: 'de', mode: 'login' }),
+    });
+    expect(user?.locale).toBe('de');
+  });
+
+  it('issues, rotates, and clears HttpOnly stararc_refresh cookie and restricts credentialed CORS to /v1/auth (M-005)', async () => {
+    // CORS: /v1/auth allows credentials: true for allowlisted origin, denies evil origin
+    const authPreflight = await injectRequest(app, {
+      method: 'OPTIONS',
+      path: '/v1/auth/refresh',
+      headers: {
+        Origin: 'https://app.stararc.one',
+        'Access-Control-Request-Method': 'POST',
+      },
+    });
+    expect(authPreflight.status).toBe(204);
+    expect(authPreflight.headers['access-control-allow-origin']).toBe('https://app.stararc.one');
+    expect(authPreflight.headers['access-control-allow-credentials']).toBe('true');
+
+    const evilPreflight = await injectRequest(app, {
+      method: 'OPTIONS',
+      path: '/v1/auth/refresh',
+      headers: {
+        Origin: 'https://evil.example.com',
+        'Access-Control-Request-Method': 'POST',
+      },
+    });
+    expect(evilPreflight.headers['access-control-allow-origin']).toBeUndefined();
+    expect(evilPreflight.headers['access-control-allow-credentials']).toBeUndefined();
+
+    // Non-auth endpoints keep credentials: false
+    for (const path of ['/v1/health', '/v1/billing/status', '/api/vault/meta', '/api/market/fx']) {
+      const nonAuthPreflight = await injectRequest(app, {
+        method: 'OPTIONS',
+        path,
+        headers: {
+          Origin: 'https://app.stararc.one',
+          'Access-Control-Request-Method': 'GET',
+        },
+      });
+      expect(nonAuthPreflight.headers['access-control-allow-origin']).toBe('https://app.stararc.one');
+      expect(nonAuthPreflight.headers['access-control-allow-credentials']).toBeUndefined();
+    }
+
+    // 1. Verify OTP sets stararc_refresh HttpOnly cookie and hasRefreshCookie: true
+    await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/otp/request',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'cookie@example.com', locale: 'en', mode: 'upgrade' }),
+    });
+    const code = sentEmails[sentEmails.length - 1]!.code;
+
+    const verifyRes = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/otp/verify',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://app.stararc.one' },
+      body: JSON.stringify({ email: 'cookie@example.com', code, mode: 'upgrade' }),
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.headers['access-control-allow-credentials']).toBe('true');
+    const verifyBody = verifyRes.json<{ hasRefreshCookie: boolean; refreshToken: string }>();
+    expect(verifyBody.hasRefreshCookie).toBe(true);
+
+    const setCookie1 = verifyRes.headers['set-cookie'] ?? '';
+    expect(setCookie1).toContain(`stararc_refresh=${encodeURIComponent(verifyBody.refreshToken)}`);
+    expect(setCookie1).toContain('HttpOnly');
+    expect(setCookie1).toContain('SameSite=Strict');
+    expect(setCookie1).toContain('Path=/v1/auth');
+    expect(setCookie1).toContain('Max-Age=7776000');
+
+    // 2. Refresh using ONLY the Cookie header (no refreshToken in body)
+    const refreshRes = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/refresh',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `other=1; stararc_refresh=${verifyBody.refreshToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(refreshRes.status).toBe(200);
+    const refreshBody = refreshRes.json<{ hasRefreshCookie: boolean; refreshToken: string }>();
+    expect(refreshBody.hasRefreshCookie).toBe(true);
+    expect(refreshBody.refreshToken).not.toBe(verifyBody.refreshToken);
+    const setCookie2 = refreshRes.headers['set-cookie'] ?? '';
+    expect(setCookie2).toContain(`stararc_refresh=${encodeURIComponent(refreshBody.refreshToken)}`);
+    expect(setCookie2).toContain('HttpOnly');
+    expect(setCookie2).toContain('SameSite=Strict');
+    expect(setCookie2).toContain('Path=/v1/auth');
+
+    // 3. Logout using ONLY the Cookie header revokes token and clears cookie
+    const logoutRes = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/logout',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `stararc_refresh=${refreshBody.refreshToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(logoutRes.status).toBe(200);
+    const clearCookie = logoutRes.headers['set-cookie'] ?? '';
+    expect(clearCookie).toContain('stararc_refresh=;');
+    expect(clearCookie).toContain('Path=/v1/auth');
+    expect(clearCookie).toContain('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+
+    // Old cookie is now revoked
+    const revokedRefresh = await injectRequest(app, {
+      method: 'POST',
+      path: '/v1/auth/refresh',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `stararc_refresh=${refreshBody.refreshToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(revokedRefresh.status).toBe(401);
+
+    // 4. In NODE_ENV=production, Set-Cookie includes Secure flag
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await injectRequest(app, {
+        method: 'POST',
+        path: '/v1/auth/otp/request',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'api.stararc.one',
+          'X-Forwarded-Proto': 'https',
+        },
+        body: JSON.stringify({ email: 'prod-cookie@example.com', mode: 'upgrade' }),
+      });
+      const prodCode = sentEmails[sentEmails.length - 1]!.code;
+      const prodVerify = await injectRequest(app, {
+        method: 'POST',
+        path: '/v1/auth/otp/verify',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'api.stararc.one',
+          'X-Forwarded-Proto': 'https',
+        },
+        body: JSON.stringify({ email: 'prod-cookie@example.com', code: prodCode, mode: 'upgrade' }),
+      });
+      expect(prodVerify.status).toBe(200);
+      expect(prodVerify.headers['set-cookie']).toContain('Secure');
+      expect(prodVerify.headers['set-cookie']).toContain('HttpOnly');
+      expect(prodVerify.headers['set-cookie']).toContain('SameSite=Strict');
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
   });
 });

@@ -8,6 +8,7 @@ import HeroSectionV5 from '../components/HeroSectionV5';
 import HeroSectionBitcoin from '../components/HeroSectionBitcoin';
 import HeroSectionVault from '../components/HeroSectionVault';
 import { useDayMode } from '../contexts/DayModeContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import PlanCards from '../components/PlanCards';
 import NewsletterSignup from '../components/NewsletterSignup';
 import InfoFaqSection from '../components/InfoFaqSection';
@@ -17,6 +18,7 @@ const Home: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { dayMode } = useDayMode();
+  const { t } = useLanguage();
 
   const scrollToHero = (id: string) => {
     const el = document.getElementById(id);
@@ -46,6 +48,59 @@ const Home: React.FC = () => {
     }
   }, [location.hash, location.pathname]);
 
+  const highlightCards = [
+    {
+      index: 0,
+      Icon: BarChart3,
+      gradient: 'from-blue-500 to-cyan-500',
+      glow: dayMode ? 'rgba(59,130,246,0.12)' : 'rgba(59,130,246,0.08)',
+      border: dayMode ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.20)',
+      textColor: dayMode ? 'text-blue-600' : 'text-blue-400',
+      title: t('home.highlights.completeWealth.title'),
+      desc: t('home.highlights.completeWealth.desc'),
+    },
+    {
+      index: 1,
+      Icon: Lock,
+      gradient: 'from-orange-500 to-amber-500',
+      glow: dayMode ? 'rgba(249,115,22,0.12)' : 'rgba(249,115,22,0.08)',
+      border: dayMode ? 'rgba(249,115,22,0.30)' : 'rgba(249,115,22,0.20)',
+      textColor: dayMode ? 'text-orange-600' : 'text-orange-400',
+      title: t('home.highlights.zeroKnowledge.title'),
+      desc: t('home.highlights.zeroKnowledge.desc'),
+    },
+    {
+      index: 2,
+      Icon: Rocket,
+      gradient: 'from-purple-500 to-indigo-600',
+      glow: dayMode ? 'rgba(139,92,246,0.12)' : 'rgba(139,92,246,0.08)',
+      border: dayMode ? 'rgba(139,92,246,0.25)' : 'rgba(139,92,246,0.20)',
+      textColor: dayMode ? 'text-purple-600' : 'text-purple-400',
+      title: t('home.highlights.futurePlanning.title'),
+      desc: t('home.highlights.futurePlanning.desc'),
+    },
+    {
+      index: 3,
+      Icon: Sparkles,
+      gradient: 'from-violet-500 to-indigo-500',
+      glow: dayMode ? 'rgba(109,40,217,0.12)' : 'rgba(109,40,217,0.08)',
+      border: dayMode ? 'rgba(109,40,217,0.25)' : 'rgba(139,92,246,0.20)',
+      textColor: dayMode ? 'text-violet-600' : 'text-violet-400',
+      title: t('home.highlights.guidedAssistants.title'),
+      desc: t('home.highlights.guidedAssistants.desc'),
+    },
+    {
+      index: 4,
+      Icon: Bitcoin,
+      gradient: 'from-orange-400 to-amber-500',
+      glow: dayMode ? 'rgba(251,146,60,0.14)' : 'rgba(251,146,60,0.09)',
+      border: dayMode ? 'rgba(251,146,60,0.30)' : 'rgba(251,146,60,0.22)',
+      textColor: dayMode ? 'text-orange-600' : 'text-orange-400',
+      title: t('home.highlights.bitcoin.title'),
+      desc: t('home.highlights.bitcoin.desc'),
+    },
+  ];
+
   return (
     <div className="min-h-screen">
       {/* Hero sections — stacked, scrollable */}
@@ -74,14 +129,14 @@ const Home: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-12">
             <h2 className={`text-3xl font-bold text-center mb-4 ${dayMode ? 'text-slate-900' : 'text-white'}`}>
-              Choose Your Plan
+              {t('plans.chooseTitle')}
             </h2>
             <p className={`text-xl text-center mb-12 ${dayMode ? 'text-slate-600' : 'text-gray-400'}`}>
-              Select the plan that fits your needs
+              {t('plans.chooseSubtitle')}
             </p>
-            
+
             {/* Main Plans */}
-            <PlanCards 
+            <PlanCards
               onPlanSelect={handleNavigateToRegister}
               className="mb-12"
               dayMode={dayMode}
@@ -89,64 +144,14 @@ const Home: React.FC = () => {
 
             {/* Hero Feature Highlights — 5 cards, one per hero slide */}
             <div className="mt-16">
-              <p className={`text-center text-sm font-semibold uppercase tracking-widest mb-8 ${dayMode ? 'text-slate-500' : 'text-slate-500'}`}>
-                Was dich erwartet
+              <p className="text-center text-sm font-semibold uppercase tracking-widest mb-8 text-slate-500">
+                {t('home.whatToExpect')}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                {[
-                  {
-                    index: 0,
-                    Icon: BarChart3,
-                    gradient: 'from-blue-500 to-cyan-500',
-                    glow: dayMode ? 'rgba(59,130,246,0.12)' : 'rgba(59,130,246,0.08)',
-                    border: dayMode ? 'rgba(59,130,246,0.25)' : 'rgba(59,130,246,0.20)',
-                    textColor: dayMode ? 'text-blue-600' : 'text-blue-400',
-                    title: 'Vollständiges Vermögen',
-                    desc: 'Alle Anlageklassen in einer Übersicht — Depots, Immobilien, Bitcoin, Vorsorge und mehr.',
-                  },
-                  {
-                    index: 1,
-                    Icon: Lock,
-                    gradient: 'from-orange-500 to-amber-500',
-                    glow: dayMode ? 'rgba(249,115,22,0.12)' : 'rgba(249,115,22,0.08)',
-                    border: dayMode ? 'rgba(249,115,22,0.30)' : 'rgba(249,115,22,0.20)',
-                    textColor: dayMode ? 'text-orange-600' : 'text-orange-400',
-                    title: 'Zero-Knowledge Privacy',
-                    desc: 'Deine Daten werden im Browser verschlüsselt. Nur du hältst den Schlüssel.',
-                  },
-                  {
-                    index: 2,
-                    Icon: Rocket,
-                    gradient: 'from-purple-500 to-indigo-600',
-                    glow: dayMode ? 'rgba(139,92,246,0.12)' : 'rgba(139,92,246,0.08)',
-                    border: dayMode ? 'rgba(139,92,246,0.25)' : 'rgba(139,92,246,0.20)',
-                    textColor: dayMode ? 'text-purple-600' : 'text-purple-400',
-                    title: 'Zukunftsplanung',
-                    desc: 'Pensionierung, Lebensphasen und Monte-Carlo-Simulation für deine Finanzprognose.',
-                  },
-                  {
-                    index: 3,
-                    Icon: Sparkles,
-                    gradient: 'from-violet-500 to-indigo-500',
-                    glow: dayMode ? 'rgba(109,40,217,0.12)' : 'rgba(109,40,217,0.08)',
-                    border: dayMode ? 'rgba(109,40,217,0.25)' : 'rgba(139,92,246,0.20)',
-                    textColor: dayMode ? 'text-violet-600' : 'text-violet-400',
-                    title: 'Geführte Assistenten',
-                    desc: 'Profil, Vermögen und Planung — drei Assistenten führen dich Schritt für Schritt.',
-                  },
-                  {
-                    index: 4,
-                    Icon: Bitcoin,
-                    gradient: 'from-orange-400 to-amber-500',
-                    glow: dayMode ? 'rgba(251,146,60,0.14)' : 'rgba(251,146,60,0.09)',
-                    border: dayMode ? 'rgba(251,146,60,0.30)' : 'rgba(251,146,60,0.22)',
-                    textColor: dayMode ? 'text-orange-600' : 'text-orange-400',
-                    title: 'Bitcoin',
-                    desc: 'Bitcoin als eigene Asset Klasse – auf Augenhöhe mit Aktien, Immobilien und Edelmetallen.',
-                  },
-                ].map(({ index, Icon, gradient, glow, border, textColor, title, desc }) => (
+                {highlightCards.map(({ index, Icon, gradient, glow, border, textColor, title, desc }) => (
                   <button
                     key={index}
+                    type="button"
                     onClick={() => scrollToHero(`hero-${index}`)}
                     className="group text-left rounded-2xl p-5 transition-all duration-300 hover:scale-[1.02] hover:shadow-xl"
                     style={{
@@ -164,7 +169,7 @@ const Home: React.FC = () => {
                     <p className={`text-xs leading-relaxed ${dayMode ? 'text-slate-500' : 'text-slate-400'}`}>{desc}</p>
                     <div className={`mt-3 flex items-center gap-1 text-xs font-semibold ${textColor} opacity-0 group-hover:opacity-100 transition-opacity duration-200`}>
                       <ArrowDown size={11} />
-                      <span>Zum Abschnitt</span>
+                      <span>{t('home.goToSection')}</span>
                     </div>
                   </button>
                 ))}

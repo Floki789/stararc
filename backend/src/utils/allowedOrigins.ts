@@ -42,6 +42,27 @@ export function getAllowedOrigins(): string[] {
   return Array.from(origins);
 }
 
+const DEFAULT_ALLOWED_HOSTS = [
+  'api.stararc.one',
+  'stararc.one',
+  'www.stararc.one',
+];
+
+export function getAllowedHosts(): string[] {
+  const hosts = new Set<string>(DEFAULT_ALLOWED_HOSTS);
+
+  if (process.env.ALLOWED_HOSTS) {
+    for (const entry of process.env.ALLOWED_HOSTS.split(',')) {
+      const normalized = entry.trim().toLowerCase();
+      if (normalized) {
+        hosts.add(normalized);
+      }
+    }
+  }
+
+  return Array.from(hosts);
+}
+
 export function isAllowedReturnUrl(rawUrl: string): boolean {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     return false;

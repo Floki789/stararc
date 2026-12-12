@@ -1,185 +1,128 @@
-Datenschutzerklärung für Stararc.one
-Stand: 18. März 2026
+Datenschutzerklärung für Stararc.one & Spaceship
+Stand: 12. Dezember 2026
 
 1. Verantwortliche Stelle
-1.1 Verantwortlich für die Datenverarbeitung im Sinne der Datenschutz-Grundverordnung (DSGVO) und des Schweizer Datenschutzgesetzes (DSG) ist:
+1.1 Verantwortlich für die Datenverarbeitung im Sinne der Datenschutz-Grundverordnung (EU-DSGVO) und des Schweizer Bundesgesetzes über den Datenschutz (nDSG) ist:
 
 Archimedes SB
 Samuel Bumann
 Rapperswil-Jona, Schweiz
 E-Mail: info@stararc.one
 
-2. Grundsätze der Datenverarbeitung
-2.1 Privacy-by-Design: Stararc.one ist als privacy-fokussierte Metadaten-Verwaltungsplattform konzipiert, die explizit darauf aufmerksam macht, die Plattform nicht für die Speicherung von Asset-Zugangsinformationen (Accounts, Logins, Passwörter, Private Keys u. Ä.) zu verwenden.
+2. Architektur- und Datenschutzgrundsätze
+2.1 Local-First & Privacy by Design: Die Finanzplanungs-App Spaceship (app.stararc.one / spaceship.stararc.one) arbeitet nach dem Local-First-Prinzip. Im kostenlosen Free-Plan verbleiben sämtliche Finanz- und Planungsdaten ausschliesslich lokal in der IndexedDB Ihres Browsers — es ist kein Benutzerkonto erforderlich.
 
-2.2 Datenminimierung: Wir verarbeiten nur die Daten, die für den Betrieb der Plattform technisch erforderlich sind.
+2.2 Datenminimierung: Die Stararc-API (api.stararc.one) arbeitet als schlankes Headless-Backend für Authentifizierung, Abonnement-Abrechnung (Nova / Galaxy), optionalen verschlüsselten Zero-Knowledge Cloud-Vault sowie zustandslose Marktdaten- und optionale Dokumentenscan-Proxies. Serverseitig werden keinerlei unverschlüsselte Finanz- oder Vermögensdaten in relationalen Tabellen gespeichert.
 
-2.3 Client-seitige Verschlüsselung: Alle persönlichen Inhaltsdaten (z.B. Namen von Vermögenswerten, Institutionsbezeichnungen, Dokument-Referenzen) werden auf Ihrem Gerät verschlüsselt, bevor sie an unsere Server übertragen werden. Der Verschlüsselungsschlüssel (DEK) wird clientseitig aus Ihrem Privacy-Login-Passwort mittels PBKDF2 abgeleitet und verlässt Ihren Browser nie im Klartext — der Server hat zu keinem Zeitpunkt Zugriff auf Ihre Daten.
+2.3 Client-seitige Zero-Knowledge-Verschlüsselung (Cloud-Vault): Wenn Sie den Cloud-Vault (/api/vault) aktivieren, werden Ihre lokalen Daten im Browser komprimiert und als einzelner verschlüsselter Blob mittels AES-256-GCM verschlüsselt, bevor sie an den Server übertragen werden. Die Schlüsselableitung (KEK) erfolgt client-seitig mittels PBKDF2-SHA-256 (600'000 Iterationen) über die browser-native Web Crypto API (crypto.subtle). Zusätzlich wird lokal ein 128-Bit-Wiederherstellungsschlüssel (Base32 Recovery Key) erzeugt. Der Datenverschlüsselungsschlüssel (DEK) verlässt Ihr Gerät niemals im Klartext; der Server fungiert als „blinder Tresor“.
 
-2.4 Betriebliche Klartextdaten: Ein Teil der Daten wird aus technischen Gründen (Performanz, Datenbankabfragen, App-Logik) unverschlüsselt gespeichert. Dabei handelt es sich ausschließlich um nicht-persönliche, nicht-sensible Strukturdaten ohne Persönlichkeitsbezug, zum Beispiel:
+2.4 Optionale lokale Schlüssel-Speicherung (rememberOnDevice): Standardmässig wird Ihr entschlüsselter Vault-Schlüssel nicht dauerhaft im Browser gespeichert (rememberOnDevice = aus) und nur im flüchtigen Arbeitsspeicher gehalten. Nur wenn Sie die Option „Auf diesem Gerät merken“ ausdrücklich aktivieren, wird ein Schlüssel-Handle lokal im Browser (IndexedDB) gespeichert.
 
-Abonnement-Plan und -Status (z.B. „Core", „Aktiv")
-Asset-Kategorie und -Subkategorie (z.B. „Wertschriften", „Aktien")
-Währungscode (z.B. „CHF", „USD")
-Anzeigereihenfolge von Kategorien
-Zeitstempel (Erstellungsdatum, letzter Login, letzte Aktualisierung)
-App-interne Status-Flags (z.B. ist aktiv, automatische Preisaktualìsierung aktiviert)
-Erinnerungsintervall für manuelle Updates (z.B. „monatlich")
+3. Art, Umfang und Zweck der Datenverarbeitung
 
-Diese Daten ermöglichen eine fehlerfreie und performante Darstellung der App, enthalten aber keine Rückschlüsse auf Ihre konkrete Vermögenssituation.
+3.1 Passwortlose E-Mail-OTP-Authentifizierung (/v1/auth)
+Bei Erstellung eines Stararc-Kontos oder Anmeldung für kostenpflichtige Pläne (Nova / Galaxy) verarbeiten wir:
+* Normalisierte E-Mail-Adresse (auth_users.email_normalized) — zur Kontoidentifikation, Zustellung von 6-stelligen Einmalcodes (OTP) und wichtigen Service-Mitteilungen
+* Spracheinstellung (auth_users.locale: „de“ oder „en“) — für lokalisierte E-Mails (OTP-Codes und Löschwarnungen)
+* Stripe-Kunden-ID (auth_users.stripe_customer_id) — zur Verknüpfung mit dem Zahlungsdienstleister
+* 6-stellige Einmalcodes (auth_otp_codes) — ausschliesslich als mit geheimem Server-Pepper gehashte HMAC-SHA-256-Prüfsummen gespeichert (Gültigkeit 10 Minuten, atomar auf maximal 5 Versuche begrenzt); IP-Adressen zur Missbrauchsprävention werden ebenfalls ausschliesslich gepfeffert gehasht gespeichert
+* Rotierende Refresh-Tokens (auth_refresh_tokens) — ausschliesslich als SHA-256-Hash gespeichert (Laufzeit 90 Tage); das Token wird im Browser in einem geschützten HttpOnly-, Secure- und SameSite=Strict-Cookie (stararc_refresh, Pfad /v1/auth) abgelegt
+* Plan-JWT — mit ES256 (ECDSA P-256) signiertes Token mit Plan-, Status- und Entitlement-Claims (free / nova / galaxy), im Client-Arbeitsspeicher gehalten
 
-3. Art und Zweck der Datenverarbeitung
+Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO / Art. 31 Abs. 2 lit. a nDSG) sowie berechtigtes Interesse an Missbrauchs- und Kontoschutz (Art. 6 Abs. 1 lit. f DSGVO).
 
-3.1 Registrierung und Authentifizierung
+3.2 Verschlüsselter Zero-Knowledge Cloud-Vault (/api/vault)
+Bei Nutzung des Cloud-Vaults in den Plänen Nova oder Galaxy speichert der Server:
+* Verschlüsselter Vault-Blob (vault_blobs.ciphertext, maximal 10 MB) sowie unverschlüsselte kryptographische Header-Metadaten (Algorithmus, KDF-Parameter, Salts, IVs, Wrapped-DEK-Struktur — ohne Schlüsselklartext)
+* Technische Sync-Metadaten (ETag für optimistisches Sperren, Snapshot-Version, Byte-Grösse, Zeitstempel)
+* Bis zu 5 verschlüsselte Vorgängerversionen (vault_blob_history) zur Wiederherstellung nach versehentlichen Änderungen
 
-Stararc.one verwendet ausschliesslich Privacy Login (Zero-Knowledge). Der Server hat zu keinem Zeitpunkt Zugriff auf Ihre Inhaltsdaten; ein administrativer Passwort-Reset ist technisch nicht möglich.
+Sämtliche Vermögenswerte, Wertschriften, Konten, Immobilien, Hypotheken, Budgetposten, Bitcoin-Setups, Vault-Strukturen und Familiennamen liegen ausschliesslich innerhalb dieses client-seitig verschlüsselten Blobs und sind für den Betreiber technisch nicht lesbar.
 
-Die E-Mail-Adresse wird niemals im Klartext gespeichert:
-E-Mail-Hash (einweg-gehasht) — nur für den Login-Lookup, nicht umkehrbar
-E-Mail-Adresse (verschlüsselt, nur durch Sie entschlüsselbar) — für die Anzeige in der App
-E-Mail-Adresse (betreiber-verschlüsselt) — ausschließlich für Support und Benachrichtigungen zugänglich; Rechtsgrundlage: berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO)
+Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO).
 
-Verarbeitete Daten beim Privacy Login:
-BCrypt-Hash des Passworts
-Verschlüsselter Datenverschlüsselungsschlüssel (DEK) — user-seitig (wrapped_dek)
-Verschlüsselter Datenverschlüsselungsschlüssel (DEK) — Recovery-seitig (wrapped_dek_recovery)
-Kryptographische Salts (dek_salt, recovery_salt)
-SHA-256-Hash des Recovery-Keys (zur Verifikation der Wiederherstellungsphrase)
-Vor- und Nachname (user-verschlüsselt, AES-256-GCM)
-Zeitpunkt der AGB-Akzeptierung
-IP-Adresse bei Registrierung (verschlüsselt)
-
-Besonderheit: Der Server speichert keinen serverseitig entschlüsselbaren DEK (kein wrapped_dek_server). Nur Sie selbst können Ihre Daten mittels Ihres Passworts oder Ihrer 6 BIP39-Wiederherstellungswörter entschlüsseln. Bei Verlust beider ist eine Wiederherstellung technisch nicht möglich.
-
-Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO)
-
-3.2 Metadaten-Verwaltung
-Verarbeitete Daten (verschlüsselt):
-
-Portfolio- und Asset-Bezeichnungen
-Budget-Kategorien und -Positionen
-Vault-Namen und Aufbewahrungsreferenzen
-Institutionen-Bezeichnungen
-Dokumenten-Referenzen (nicht Inhalte)
-Diese Daten werden client-seitig verschlüsselt gespeichert und sind für den Betreiber nicht lesbar.
-
-Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO)
-
-3.3 Zahlungsabwicklung
+3.3 Abonnement- und Zahlungsabwicklung (/v1/billing, /v1/webhooks/stripe)
 Verarbeitete Daten:
+* Abonnement-Plan (free, nova, galaxy), Status (inactive, active, trialing, past_due, canceled), Abrechnungszeitraum und Kündigungsstatus (billing_subscriptions)
+* Zahlungsmittel- und Rechnungsdaten werden direkt von Stripe, Inc. (USA) erhoben und verarbeitet; Stararc speichert keine vollständigen Kreditkartennummern
 
-Zahlungsinformationen (über Stripe, Inc., San Francisco, USA)
-Rechnungsadresse
-Abonnement-Status
-Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO)
+Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO) und gesetzliche Aufbewahrungspflichten (Art. 6 Abs. 1 lit. c DSGVO, OR Art. 958f).
 
-Hinweis: Stripe verarbeitet Zahlungsdaten auf Servern in den USA. Die Übertragung erfolgt auf Basis des EU-U.S. Data Privacy Frameworks. Stripe's Datenschutzerklärung ist abrufbar unter https://stripe.com/privacy.
+3.4 Zustandslose Marktdaten-Proxies (/api/market/*)
+Für Wertschriftenkurse, Wechselkurse, Edelmetallpreise und Bitcoin-Kurse stellt Stararc zustandslose Proxy-Endpunkte bereit.
+* Übermittelt werden ausschliesslich technische Suchbegriffe, Ticker-Symbole oder Währungscodes — niemals Benutzer-IDs, E-Mail-Adressen, Stückzahlen oder Portfoliowerte.
+* Antworten werden kurzzeitig im Arbeitsspeicher zwischengespeichert (begrenzter TTL-Cache) und nicht dauerhaft pro Nutzer protokolliert.
 
-3.4 Benachrichtigungen und Kommunikation
-Verarbeitete Daten: E-Mail-Adresse (betreiber-verschlüsselt, für Versand entschlüsselt).
+Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO).
 
-Zweck: Versand von Benachrichtigungen über wesentliche Änderungen der Datenschutzerklärung oder der Nutzungsbedingungen sowie betriebsnotwendige Mitteilungen (z.B. Sicherheitsvorfälle).
+3.5 Client-seitige Bitcoin-Blockchain-Abfragen (Zero-Knowledge)
+Wenn Sie optional Bitcoin-xPubs oder Adressen zur Saldenabfrage nutzen, führt die Spaceship-App Abfragen direkt aus Ihrem Browser gegen Mempool.space oder einen von Ihnen konfigurierten Esplora-/Mempool-Endpunkt durch. Stararc-Server erhalten zu keinem Zeitpunkt Ihre xPubs, abgeleiteten Adressen oder Bitcoin-Bestände. Hinweis: Beim direkten Abruf sieht der jeweilige Mempool-/Esplora-Betreiber Ihre IP-Adresse sowie die abgefragten Adressen; für maximale Privatsphäre können Sie einen eigenen Node-Endpunkt konfigurieren.
 
-Rechtsgrundlage: Berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO). Werbliche Kommunikation erfolgt nur mit ausdrücklicher Einwilligung.
+3.6 Optionaler KI-Dokumentenscanner (/api/document/analyze — nur nach Einwilligung)
+Die automatische Auswertung von Depotauszügen ist streng optional:
+* Vor jedem Scan ist Ihre ausdrückliche Einwilligung erforderlich (privacyCheckPassed = true), die serverseitig zwingend geprüft wird.
+* Hochgeladene Bildausschnitte werden ausschliesslich im flüchtigen Arbeitsspeicher verarbeitet (multer.memoryStorage, Magic-Byte-Validierung), an die OpenAI Vision API (OpenAI, L.L.C., USA) zur strukturierten Extraktion von Wertschriftenpositionen übermittelt und unmittelbar nach Abschluss der Anfrage verworfen.
+* Es erfolgt keinerlei Speicherung hochgeladener Dokumente auf Server-Datenträgern oder in Datenbanken.
+* Sie werden vor dem Upload aufgefordert, persönliche Angaben (Name, Adresse, Kontonummer) im Browser per Zuschneidewerkzeug zu entfernen.
 
-Die Bereitstellung Ihrer E-Mail-Adresse ist für den Vertragsabschluss zwingend erforderlich. Ohne E-Mail-Adresse kann kein Account erstellt werden.
+Rechtsgrundlage: Ausdrückliche Einwilligung (Art. 6 Abs. 1 lit. a DSGVO / Art. 31 Abs. 1 nDSG), jederzeit für künftige Vorgänge widerrufbar durch Nichtnutzung der Scan-Funktion.
 
-3.5 Newsletter, E-Mail- und SMS-Marketing
-Verarbeitete Daten: E-Mail-Adresse, Mobiltelefonnummer (bei SMS-Abo), Vorname (für Personalisierung).
-
-Zweck: Versand von Newslettern, Produktinformationen und Marketingkommunikation per E-Mail und/oder SMS.
-
-Rechtsgrundlage: Ausdrückliche Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Die Einwilligung ist freiwillig, jederzeit widerrufbar und keine Bedingung für den Abschluss eines Abonnements.
-
-Dienstleister: Für den Versand nutzen wir Mailchimp (Intuit Inc., 675 Ponce de Leon Ave NE, Suite 5000, Atlanta, GA 30308, USA). Daten werden auf Basis der EU-Standardvertragsklauseln in die USA übertragen. Datenschutzerklärung: https://www.intuit.com/privacy/statement/
-
-Abmeldung: Sie können den Newsletter und/oder den SMS-Dienst jederzeit abbestellen – per Abmeldelink in jeder Nachricht, per E-Mail an info@stararc.one oder per SMS mit dem Befehl „STOPP". Nach der Abmeldung erhalten Sie eine Bestätigung und keine weiteren Marketingnachrichten.
-
-SMS-spezifisch: Durch die Anmeldung zum SMS-Dienst stimmen Sie dem Erhalt wiederkehrender automatisierter Marketing- und Informationsnachrichten zu. Es können Ihre üblichen Nachrichten- und Datengebühren anfallen. Die Häufigkeit der Nachrichten variiert. Vor Änderung oder Übertragung Ihrer Mobiltelefonnummer sind Sie verpflichtet, das SMS-Abo zu kündigen oder uns unter info@stararc.one zu informieren.
+3.7 Transaktionale E-Mails und optionaler Newsletter
+* Transaktionale E-Mails (6-stellige OTP-Login-Codes, 14-Tage-Warnungen vor automatischer Cloud-Vault-Löschung, wesentliche Sicherheits- oder Vertragsmitteilungen) werden über Hostpoint SMTP (Hostpoint AG, Schweiz) versendet. Rechtsgrundlage: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO) bzw. berechtigtes Interesse (Art. 6 Abs. 1 lit. f DSGVO).
+* Ein optionaler Newsletter erfolgt ausschliesslich nach gesonderter freiwilliger Einwilligung (Art. 6 Abs. 1 lit. a DSGVO) und kann jederzeit abbestellt werden.
 
 4. Ausdrücklich NICHT gespeicherte Daten
-4.1 Die Plattform ist ausdrücklich nicht für die Speicherung folgender sicherheitsrelevanter Informationen vorgesehen:
+4.1 Die Plattform ist nicht für die Speicherung von Zugangsdaten zu Ihren Vermögenswerten bestimmt (keine Bank-/Broker-Logins, keine Private Keys, keine Krypto-Seed-Phrasen, keine Wallet-Passphrasen, keine PINs oder biometrischen Daten).
 
-Private Keys, Public Keys, Seeds oder Passphrases
-Login-Daten zu Banken, Brokern oder anderen Finanzdienstleistern
-Passwörter zu Drittanbietern
-Zugangscodes zu Tresoren oder Gebäuden
-Biometrische Daten oder PINs
+5. Empfänger und Drittanbieter (Auftragsverarbeiter & externe Schnittstellen)
+Wir setzen folgende Dienstleister ein:
+* Hosting & Datenbank: Heroku (Salesforce), Region EU (Irland) — Betrieb der API und PostgreSQL-Datenbank mit erzwungener TLS-Zertifikatsprüfung.
+* Transaktionaler E-Mail-Versand: Hostpoint AG, Neue Jonastrasse 60, 8640 Rapperswil-Jona, Schweiz — Versand von OTP-Codes und Aufbewahrungs-Benachrichtigungen.
+* Zahlungsabwicklung: Stripe, Inc., 510 Townsend Street, San Francisco, CA 94103, USA (PCI-DSS; Übermittlung auf Basis des EU-U.S. Data Privacy Frameworks / Standardvertragsklauseln; https://stripe.com/privacy).
+* Zustandslose Marktdaten-APIs: EODHD (Wertschriftenkurse & Suche), ExchangeRate-API (Wechselkurse) und MetalpriceAPI (Edelmetallpreise) — erhalten ausschliesslich anonyme Markt- und Symbolabfragen ohne Personenbezug.
+* Optionale KI-Dokumentenanalyse (nur bei ausdrücklicher Einwilligung): OpenAI, L.L.C., San Francisco, CA, USA — zustandslose Bildanalyse zugeschnittener Depotauszüge ohne persistente Speicherung bei Stararc (Übermittlung auf Basis geeigneter Garantien / SCC; https://openai.com/policies/privacy-policy).
+* Direkte Client-Abfragen (Bitcoin): Mempool.space oder nutzerkonfigurierter Esplora-Endpunkt — direkter Aufruf durch den Browser des Nutzers, nicht über Stararc-Server.
+* Optionaler Newsletter (nur bei separater Anmeldung): Mailchimp / Intuit Inc. bzw. Brevo gemäss geltenden Standardvertragsklauseln.
+* Keine Datenvermarktung: Wir verkaufen, vermieten oder teilen Ihre personenbezogenen Daten niemals zu Werbe- oder Handelszwecken.
 
-5. Verschlüsselung und technische Sicherheit
-5.1 Client-seitige Verschlüsselung: Sensible Nutzerdaten werden auf Ihrem Gerät mittels AES-256-GCM verschlüsselt, bevor sie übertragen werden. Der Verschlüsselungsschlüssel verbleibt ausschliesslich in Ihrem Browser und wird beim Schliessen des Tabs automatisch gelöscht.
+6. Speicherdauer, 90-Tage-Retention und Selbstbedienungs-Löschung
+6.1 Aktive Konten: Kontodaten und verschlüsselte Cloud-Vault-Blobs werden gespeichert, solange Ihr Konto aktiv ist.
+6.2 Einmalcodes & Refresh-Tokens: OTP-Hashes verfallen nach 10 Minuten; Refresh-Tokens laufen nach 90 Tagen ab oder werden bei Rotation bzw. Abmeldung (/v1/auth/logout) unmittelbar widerrufen.
+6.3 90-Tage-Aufbewahrung nach Abo-Ablauf (Read-Only): Nach Ablauf eines gekündigten oder nicht verlängerten kostenpflichtigen Abonnements bleibt Ihr verschlüsselter Cloud-Vault noch 90 Tage im schreibgeschützten Modus gespeichert, damit Sie Ihre Daten exportieren oder das Abonnement erneuern können. Mindestens 14 Tage vor der endgültigen Löschung (ab Tag 76) erhalten Sie eine Warn-E-Mail in Ihrer hinterlegten Sprache (de/en). Erfolgt keine Reaktivierung, werden der Cloud-Vault und sämtliche Vorgängerversionen nach Ablauf der 90 Tage und der 14-tägigen Warnfrist automatisch und unwiderruflich gelöscht.
+6.4 Sofortige Selbstbedienungs-Löschung: Sie können jederzeit unmittelbar in der App:
+* Ihren Cloud-Vault samt Versionshistorie sofort löschen (DELETE /api/vault), und/oder
+* Ihr gesamtes Stararc-Konto einschliesslich E-Mail-Adresse, Refresh-Tokens, Abonnement-Metadaten und Cloud-Vault kaskadierend und vollständig löschen (DELETE /v1/auth/account).
+6.5 Gesetzliche Aufbewahrungspflicht: Rechnungs- und Buchungsbelege (insbesondere bei Stripe) werden gemäss Schweizer Buchführungspflicht (OR Art. 958f) für 10 Jahre aufbewahrt.
 
-5.2 Keine Klartext-Speicherung: Wir speichern grundsätzlich keine privacy-relevanten Daten im Klartext auf unseren Servern.
+7. Ihre Rechte (DSGVO & Schweizer nDSG)
+Sie haben gegenüber uns folgende Rechte hinsichtlich der Sie betreffenden personenbezogenen Daten:
+* Auskunftsrecht (Art. 15 DSGVO / Art. 25 nDSG): Auskunft über gespeicherte Kontodaten (z.B. E-Mail-Adresse, Sprache, Abonnementstatus, Vault-Metadaten). Hinweis: Auf den Inhalt Ihres verschlüsselten Cloud-Vaults haben wir technisch keinen Zugriff; diesen können Sie direkt in der App einsehen und exportieren.
+* Berichtigungsrecht (Art. 16 DSGVO / Art. 32 nDSG): Berichtigung unrichtiger Kontodaten; Inhalte im Cloud-Vault ändern Sie direkt selbst in der App.
+* Löschungsrecht (Art. 17 DSGVO / Art. 32 nDSG): Sofortige Selbstbedienungs-Löschung via DELETE /api/vault und DELETE /v1/auth/account oder auf Anfrage an info@stararc.one.
+* Recht auf Einschränkung der Verarbeitung (Art. 18 DSGVO).
+* Recht auf Datenübertragbarkeit (Art. 20 DSGVO / Art. 28 nDSG): Export Ihrer lokalen und verschlüsselten Daten direkt über die Exportfunktion in Spaceship.
+* Widerspruchsrecht (Art. 21 DSGVO): Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen.
+* Widerrufsrecht bei Einwilligungen (Art. 7 Abs. 3 DSGVO): Erteilte Einwilligungen (z.B. optionaler KI-Dokumentenscanner für künftige Scans, optionaler Newsletter) können jederzeit mit Wirkung für die Zukunft widerrufen werden.
+* Keine automatisierte Entscheidungsfindung: Wir führen kein Profiling und keine automatisierten Einzelentscheidungen nach Art. 22 DSGVO durch.
 
-5.3 Zero-Knowledge-Architektur: Da Stararc.one ausschliesslich Privacy Login verwendet, ist es dem Betreiber technisch nicht möglich, Ihre Inhaltsdaten zu entschlüsseln. Der Server fungiert als „blinder Tresor" — er speichert ausschliesslich verschlüsselte Blobs, ohne deren Inhalt zu kennen.
+8. Cookies, lokaler Speicher und Tracking
+8.1 Technisch notwendiges Auth-Cookie: Für die Sitzungserneuerung setzt api.stararc.one ausschliesslich das technisch notwendige Cookie „stararc_refresh“ mit den Attributen HttpOnly, Secure und SameSite=Strict (Pfad /v1/auth, maximale Laufzeit 90 Tage).
+8.2 Lokaler Browser-Speicher: Spaceship speichert Ihre Finanzdaten lokal in der IndexedDB Ihres Browsers (Local-First) sowie UI-Einstellungen (z.B. Sprache, Währung, Design). Plan-JWTs werden im Arbeitsspeicher gehalten.
+8.3 Kein Tracking: Wir setzen keine Werbe-, Tracking-Cookies oder Drittanbieter-Analytics-Tools ein.
 
-6. Empfänger und Drittanbieter
-6.1 Zahlungsdienstleister: Stripe, Inc., 510 Townsend Street, San Francisco, CA 94103, USA. Stripe verarbeitet Zahlungsdaten gemäß PCI-DSS-Standard.
+9. Technische und organisatorische Sicherheit
+* Transportverschlüsselung über HTTPS/TLS mit HSTS (inkl. Preload) und strikter Host-Header-Allowlist
+* Datenbankverbindungen in Produktion mit erzwungener TLS-Zertifikatsprüfung (rejectUnauthorized: true)
+* Strenge API-Sicherheitsheader (Helmet CSP default-src 'none', Cache-Control: no-store für Vault- und Dokument-Endpunkte)
+* Explizite CORS-Allowlist, 100% parametrisierte SQL-Abfragen, Rate-Limiting pro Route/Nutzer sowie PostgreSQL Advisory Locks für automatisierte Retention-Sweeps
 
-6.2 Hosting-Provider: Der Betrieb der Plattform erfolgt über Heroku (Salesforce) auf Servern in der EU (Irland). Alle Nutzerdaten verbleiben innerhalb der Europäischen Union.
+10. Internationale Datenübermittlung
+Primäre Verarbeitung und Speicherung erfolgen in der EU (Heroku Irland) und in der Schweiz (Hostpoint SMTP). Soweit Dienstleister in den USA eingesetzt werden (Stripe für Zahlungen; OpenAI ausschliesslich bei optionaler, ausdrücklich eingewilligter Dokumentenanalyse; ggf. Newsletter-Dienstleister), erfolgt die Übermittlung auf Grundlage des EU-U.S. Data Privacy Frameworks bzw. der EU-Standardvertragsklauseln (SCC) sowie des Schweizer Angemessenheits-/Garantierahmens.
 
-6.3 E-Mail- und SMS-Versand: Für den Versand von Benachrichtigungen sowie Newsletter und SMS-Marketing nutzen wir Mailchimp (Intuit Inc., USA). Ihre E-Mail-Adresse bzw. Mobiltelefonnummer wird ausschliesslich für den Versand übermittelt. Die Verarbeitung erfolgt auf Basis der EU-Standardvertragsklauseln.
+11. Änderungen dieser Datenschutzerklärung
+Wesentliche Änderungen dieser Datenschutzerklärung teilen wir registrierten Nutzern mindestens 30 Tage im Voraus per E-Mail mit.
 
-6.4 Keine Datenvermarktung: Wir verkaufen, vermieten oder teilen Ihre Daten niemals mit Dritten zu kommerziellen Zwecken.
-
-7. Speicherdauer
-7.1 Aktive Accounts: Nutzerdaten werden nur solange gespeichert, wie Ihr Account aktiv ist.
-
-7.2 IP-Adresse bei Registrierung: Wird nach 30 Tagen automatisch gelöscht.
-
-7.3 Rechnungs- und Zahlungsdaten: Aufbewahrung für 10 Jahre gemäss OR Art. 958f (Schweizer Buchführungspflicht).
-
-7.4 Nach Kündigung: Bei Kündigung werden alle Ihre Inhaltsdaten sowie Authentifizierungsdaten sofort unwiderruflich gelöscht. Rechnungsdaten bleiben gemäss Abschnitt 7.3 gespeichert.
-
-7.5 Datenlöschung nach Account-Löschung: E-Mail-Hash, verschlüsselte E-Mail und alle weiteren personenbezogenen Daten werden bei Account-Löschung vollständig entfernt.
-
-8. Ihre Rechte (DSGVO)
-8.1 Auskunftsrecht (Art. 15 DSGVO): Information über verarbeitete Daten
-
-Hinweis: Da wir als Betreiber technisch keinen Zugriff auf Ihre verschlüsselten Inhaltsdaten haben, können wir Auskunft nur in dem Umfang erteilen, in dem Daten für uns zugänglich sind (z.B. E-Mail-Hash, Abonnementstatus). Ihre Inhaltsdaten sind ausschließlich über Ihren eigenen Zugang abrufbar.
-
-8.2 Berichtigungsrecht (Art. 16 DSGVO): Korrektur falscher Daten
-
-Hinweis: Eine Berichtigung von Inhaltsdaten (z.B. Name) durch den Betreiber ist technisch nicht möglich. Korrekturen können nur Sie selbst über Ihren Zugang vornehmen.
-
-8.3 Löschungsrecht (Art. 17 DSGVO): Löschung Ihrer Daten
-
-8.4 Einschränkung (Art. 18 DSGVO): Einschränkung der Verarbeitung
-
-8.5 Datenübertragbarkeit (Art. 20 DSGVO): Export Ihrer Daten
-
-8.6 Widerspruchsrecht (Art. 21 DSGVO): Widerspruch gegen Verarbeitung auf Basis berechtigter Interessen (Art. 6 Abs. 1 lit. f)
-
-8.7 Keine Einwilligungen erforderlich: Die Verarbeitung Ihrer Daten erfolgt ausschliesslich auf Basis von Vertragserfüllung (Art. 6 Abs. 1 lit. b) und berechtigtem Interesse (Art. 6 Abs. 1 lit. f). Es werden keine Einwilligungen eingeholt, daher entfällt ein Widerrufrecht nach Art. 7 Abs. 3 DSGVO.
-
-8.8 Keine automatisierte Entscheidungsfindung: Wir führen kein Profiling und keine automatisierten Entscheidungen nach Art. 22 DSGVO durch, die rechtliche oder ähnlich erhebliche Wirkungen für Sie entfalten.
-
-9. Cookies und Tracking
-9.1 Minimaler Einsatz: Wir verwenden nur technisch notwendige Cookies für die Funktionalität der Plattform.
-
-9.2 Kein Tracking: Wir setzen keine Tracking-Cookies oder Analytics-Tools ein, die Ihr Nutzungsverhalten verfolgen.
-
-9.3 Session-Management: Cookies dienen ausschließlich der Aufrechterhaltung Ihrer Sitzung.
-
-10. Internationale Datenübertragung
-10.1 Schweizer/EU-Standard: Datenverarbeitung erfolgt nach Schweizer und EU-Standards.
-
-10.2 Angemessenheitsbeschluss: Bei Übertragungen in Drittländer (z.B. Stripe für Zahlungsabwicklung) nur mit Angemessenheitsbeschluss oder geeigneten Garantien.
-
-11. Datenschutz-Folgenabschätzung
-11.1 Aufgrund unserer Privacy-by-Design-Architektur und der ausschließlichen Verarbeitung von Metadaten ist das Risiko für Ihre Privatsphäre minimiert.
-
-11.2 Da Stararc.one ausschliesslich Privacy Login (Zero-Knowledge) verwendet, ist die Architektur so gestaltet, dass Inhaltsdaten selbst bei einem vollständigen Zugriff auf die Serverinfrastruktur nicht entschlüsselt werden können. Der Server speichert keine Schlüsselmaterialien, die einen Zugriff auf Nutzerdaten ermöglichen würden.
-
-12. Änderungen dieser Datenschutzerklärung
-12.1 Änderungen dieser Datenschutzerklärung werden Ihnen mindestens 30 Tage im Voraus per E-Mail mitgeteilt.
-
-12.2 Bei wesentlichen Änderungen holen wir Ihre erneute Einwilligung ein.
-
-13. Kontakt und Beschwerden
-13.1 Datenschutzanfragen: info@stararc.one
-
-13.2 Beschwerdestelle Schweiz: Eidgenössischer Datenschutz- und Öffentlichkeitsbeauftragter (EDÖB), Feldeggweg 1, 3003 Bern, www.edoeb.admin.ch
-
-13.3 Beschwerdestelle EU: Sie haben das Recht, sich bei der Datenschutzbehörde Ihres EU-Mitgliedstaats zu beschweren, wenn Sie der Ansicht sind, dass die Verarbeitung Ihrer Daten gegen die DSGVO verstösst.
-
+12. Kontakt und Aufsichtsbehörden
+Datenschutzanfragen: info@stararc.one
+Schweiz: Eidgenössischer Datenschutz- und Öffentlichkeitsbeauftragter (EDÖB), Feldeggweg 1, 3003 Bern, www.edoeb.admin.ch
+EU: Sie haben das Recht auf Beschwerde bei der zuständigen Datenschutzaufsichtsbehörde Ihres EU-Mitgliedstaats.

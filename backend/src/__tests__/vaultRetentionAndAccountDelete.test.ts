@@ -8,10 +8,13 @@ import { EmailService } from '../services/emailService';
 import { HeadlessAuthService, Queryable } from '../services/headlessAuthService';
 import { PlanJwtService } from '../services/planJwtService';
 import {
+  PostgresVaultRetentionRepository,
+  VAULT_RETENTION_ADVISORY_LOCK_KEY,
   VaultRetentionCandidate,
   VaultRetentionRepository,
   VaultRetentionService,
 } from '../services/vaultRetentionService';
+import { VaultRepository, VaultService } from '../services/vaultService';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -338,14 +341,232 @@ describe('VaultRetentionService (90-day retention & 14-day warning)', () => {
     expect(repo.clearedWarnings).toEqual([]);
   });
 
-  test('EmailService.sendVaultDeletionWarning works cleanly in test transport for DE and EN', async () => {
-    const emailSvc = new EmailService();
-    await expect(
-      emailSvc.sendVaultDeletionWarning('user@example.ch', 14, '2027-03-01', 'de')
-    ).resolves.toBeUndefined();
-    await expect(
-      emailSvc.sendVaultDeletionWarning('user@example.ch', 14, '2027-03-01', 'en')
-    ).resolves.toBeUndefined();
+  test('EmailService.sendVaultDeletionWarning works cleanly in test transport for DE and EN and prefers SPACESHIP_URL (M-012)', async () => {
+    const prevSpaceshipUrl = process.env.SPACESHIP_URL;
+    const prevSpaceshipAppUrl = process.env.SPACESHIP_APP_URL;
+    process.env.SPACESHIP_URL = 'https://custom-spaceship.stararc.one';
+    process.env.SPACESHIP_APP_URL = 'https://legacy-app.stararc.one';
+
+    try {
+      const emailSvc = new EmailService();
+      const sendMailSpy = jest.spyOn((emailSvc as any).transporter, 'sendMail');
+
+      await expect(
+        emailSvc.sendVaultDeletionWarning('user@example.ch', 14, '2027-03-01', 'de')
+      ).resolves.toBeUndefined();
+      await expect(
+        emailSvc.sendVaultDeletionWarning('user@example.ch', 14, '2027-03-01', 'en')
+      ).resolves.toBeUndefined();
+
+      expect(sendMailSpy).toHaveBeenCalledTimes(2);
+      const firstMail = sendMailSpy.mock.calls[0]?.[0] as { text: string; html: string };
+      expect(firstMail.text).toContain('https://custom-spaceship.stararc.one');
+      expect(firstMail.html).toContain('href="https://custom-spaceship.stararc.one"');
+      expect(firstMail.text).not.toContain('https://legacy-app.stararc.one');
+    } finally {
+      if (prevSpaceshipUrl === undefined) {
+        delete process.env.SPACESHIP_URL;
+      } else {
+        process.env.SPACESHIP_URL = prevSpaceshipUrl;
+      }
+      if (prevSpaceshipAppUrl === undefined) {
+        delete process.env.SPACESHIP_APP_URL;
+      } else {
+        process.env.SPACESHIP_APP_URL = prevSpaceshipAppUrl;
+      }
+    }
+  });
+
+  test('requires 14-day advance warning before purging, passes user locale, and sweeps orphaned inactive vaults (M-012 / F-SEC-014)', async () => {
+    const repo = new InMemoryRetentionRepo();
+    const sentWarnings: Array<{
+      email: string;
+      daysRemaining: number;
+      deleteDateIso: string;
+      locale: string;
+    }> = [];
+    const emailService = {
+      sendVaultDeletionWarning: jest.fn(
+        async (email: string, daysRemaining: number, deleteDateIso: string, locale = 'de') => {
+          sentWarnings.push({ email, daysRemaining, deleteDateIso, locale });
+        }
+      ),
+    };
+
+    // 1. Canceled 95 days ago, NEVER warned -> must warn (with user's EN locale) and NOT purge yet
+    repo.candidates.set('user-unwarned-95d', {
+      userId: 'user-unwarned-95d',
+      email: 'en-unwarned@example.ch',
+      locale: 'en',
+      plan: 'free',
+      status: 'canceled',
+      currentPeriodEnd: new Date(baseNow - 95 * DAY_MS),
+      subscriptionUpdatedAt: new Date(baseNow - 95 * DAY_MS),
+      deletionWarningSentAt: null,
+    });
+
+    // 2. Canceled 95 days ago, warned only 5 days ago -> must NOT warn again and NOT purge yet
+    repo.candidates.set('user-warned-5d', {
+      userId: 'user-warned-5d',
+      email: 'warned5d@example.ch',
+      locale: 'de',
+      plan: 'free',
+      status: 'canceled',
+      currentPeriodEnd: new Date(baseNow - 95 * DAY_MS),
+      subscriptionUpdatedAt: new Date(baseNow - 95 * DAY_MS),
+      deletionWarningSentAt: new Date(baseNow - 5 * DAY_MS),
+    });
+
+    // 3. Orphaned inactive vault (no subscription row, vaultUpdatedAt 80 days ago) -> warn in EN
+    repo.candidates.set('user-inactive-warn', {
+      userId: 'user-inactive-warn',
+      email: 'inactive-warn@example.ch',
+      locale: 'en',
+      plan: 'free',
+      status: 'inactive',
+      currentPeriodEnd: null,
+      subscriptionUpdatedAt: null,
+      vaultUpdatedAt: new Date(baseNow - 80 * DAY_MS),
+      deletionWarningSentAt: null,
+    });
+
+    // 4. Orphaned inactive vault (> 90 days old AND warned 14 days ago) -> purge
+    repo.candidates.set('user-inactive-purge', {
+      userId: 'user-inactive-purge',
+      email: 'inactive-purge@example.ch',
+      locale: 'de',
+      plan: 'free',
+      status: 'inactive',
+      currentPeriodEnd: null,
+      subscriptionUpdatedAt: null,
+      vaultUpdatedAt: new Date(baseNow - 95 * DAY_MS),
+      deletionWarningSentAt: new Date(baseNow - 14 * DAY_MS),
+    });
+
+    const service = new VaultRetentionService({
+      repository: repo,
+      emailService,
+      nowProvider: () => baseNow,
+    });
+
+    const sweep = await service.runSweep();
+    expect(sweep.scannedCount).toBe(4);
+    expect(sweep.warnedCount).toBe(2);
+    expect(sweep.purgedCount).toBe(1);
+    expect(repo.purgedUsers).toEqual(['user-inactive-purge']);
+
+    // Unwarned 95d user was NOT purged, instead received a 14-day warning in 'en'
+    expect(repo.candidates.has('user-unwarned-95d')).toBe(true);
+    expect(repo.candidates.has('user-warned-5d')).toBe(true);
+    expect(sentWarnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: 'en-unwarned@example.ch',
+          daysRemaining: 14,
+          locale: 'en',
+        }),
+        expect.objectContaining({
+          email: 'inactive-warn@example.ch',
+          daysRemaining: 14,
+          deleteDateIso: '2026-12-15',
+          locale: 'en',
+        }),
+      ])
+    );
+  });
+
+  test('guards runSweep with PostgreSQL advisory lock, unlocks in finally, and handles contention & mock fallback (M-012)', async () => {
+    const emailService = {
+      sendVaultDeletionWarning: jest.fn(async () => undefined),
+    };
+
+    // Case 1: Lock acquired -> sweep runs and pg_advisory_unlock is called in finally
+    const queries1: string[] = [];
+    const release1 = jest.fn();
+    const pool1 = {
+      connect: jest.fn(async () => ({
+        query: jest.fn(async (sql: string, params?: unknown[]) => {
+          const normalized = sql.replace(/\s+/g, ' ').trim();
+          queries1.push(normalized);
+          if (normalized.includes('pg_try_advisory_lock')) {
+            expect(params).toEqual([VAULT_RETENTION_ADVISORY_LOCK_KEY]);
+            return { rows: [{ locked: true }] };
+          }
+          if (normalized.includes('pg_advisory_unlock')) {
+            expect(params).toEqual([VAULT_RETENTION_ADVISORY_LOCK_KEY]);
+            return { rows: [{ pg_advisory_unlock: true }] };
+          }
+          return { rows: [] };
+        }),
+        release: release1,
+      })),
+      query: jest.fn(async (sql: string) => {
+        queries1.push(sql.replace(/\s+/g, ' ').trim());
+        return { rows: [] };
+      }),
+    } as any;
+
+    const svc1 = new VaultRetentionService({
+      repository: new PostgresVaultRetentionRepository(pool1),
+      emailService,
+      nowProvider: () => baseNow,
+    });
+    const res1 = await svc1.runSweep();
+    expect(res1.skippedLockContention).toBeUndefined();
+    expect(queries1.some((q) => q.includes('pg_try_advisory_lock'))).toBe(true);
+    expect(queries1.some((q) => q.includes('pg_advisory_unlock'))).toBe(true);
+    expect(release1).toHaveBeenCalledTimes(1);
+
+    // Case 2: Lock contention (locked: false) -> skips sweep without querying vault_blobs or unlocking
+    const queries2: string[] = [];
+    const release2 = jest.fn();
+    const pool2 = {
+      connect: jest.fn(async () => ({
+        query: jest.fn(async (sql: string) => {
+          const normalized = sql.replace(/\s+/g, ' ').trim();
+          queries2.push(normalized);
+          if (normalized.includes('pg_try_advisory_lock')) {
+            return { rows: [{ locked: false }] };
+          }
+          return { rows: [] };
+        }),
+        release: release2,
+      })),
+      query: jest.fn(async (sql: string) => {
+        queries2.push(sql.replace(/\s+/g, ' ').trim());
+        return { rows: [] };
+      }),
+    } as any;
+
+    const svc2 = new VaultRetentionService({
+      repository: new PostgresVaultRetentionRepository(pool2),
+      emailService,
+      nowProvider: () => baseNow,
+    });
+    const res2 = await svc2.runSweep();
+    expect(res2.skippedLockContention).toBe(true);
+    expect(res2.scannedCount).toBe(0);
+    expect(queries2.some((q) => q.includes('FROM vault_blobs'))).toBe(false);
+    expect(queries2.some((q) => q.includes('pg_advisory_unlock'))).toBe(false);
+    expect(release2).toHaveBeenCalledTimes(1);
+
+    // Case 3: Lightweight mock without pg_try_advisory_lock falls back gracefully
+    const pool3 = {
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('pg_try_advisory_lock')) {
+          throw new Error('Unhandled SQL in InMemoryDb: SELECT pg_try_advisory_lock($1)');
+        }
+        return { rows: [] };
+      }),
+    } as any;
+    const svc3 = new VaultRetentionService({
+      repository: new PostgresVaultRetentionRepository(pool3),
+      emailService,
+      nowProvider: () => baseNow,
+    });
+    const res3 = await svc3.runSweep();
+    expect(res3.scannedCount).toBe(0);
+    expect(res3.skippedLockContention).toBeUndefined();
   });
 });
 
@@ -405,6 +626,8 @@ describe('DELETE /v1/auth/account', () => {
 
     expect(delRes.status).toBe(200);
     expect(delRes.json()).toEqual({ ok: true, deleted: true });
+    expect(delRes.headers['set-cookie']).toContain('stararc_refresh=;');
+    expect(delRes.headers['set-cookie']).toContain('Path=/v1/auth');
     expect(db.users.has(userId)).toBe(false);
     expect(db.vaults.has(userId)).toBe(false);
     expect(db.vaultHistory.has(userId)).toBe(false);
@@ -454,5 +677,76 @@ describe('DELETE /v1/auth/account', () => {
     expect(executedSql).toContain('ROLLBACK');
     expect(executedSql).not.toContain('COMMIT');
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  test('after DELETE /v1/auth/account, PUT /api/vault with old Plan-JWT fails closed with 401 ACCOUNT_NOT_FOUND (M-016)', async () => {
+    const userId = crypto.randomUUID();
+    db.users.set(userId, { id: userId, email_normalized: 'failclosed@example.ch' });
+    db.subscriptions.set(userId, { user_id: userId });
+
+    const sharedVaultRepo: VaultRepository = {
+      userExists: async (uid) => db.users.has(uid),
+      getSubscription: async (uid) =>
+        db.subscriptions.has(uid)
+          ? {
+              plan: 'nova',
+              status: 'active',
+              currentPeriodEnd: new Date(Date.now() + 30 * DAY_MS),
+              updatedAt: new Date(),
+            }
+          : null,
+      getVault: async () => null,
+      putVaultAtomic: async () => ({ ok: false, currentVault: null }),
+      deleteVault: async () => false,
+      listHistory: async () => [],
+      restoreFromHistory: async () => null,
+    };
+
+    const authService = new HeadlessAuthService({
+      db,
+      planJwtService: jwtService,
+      emailService: { sendOtpCode: jest.fn(async () => undefined) },
+    });
+    const combinedApp = createApp({
+      authService,
+      planJwtService: jwtService,
+      vaultService: new VaultService({ repository: sharedVaultRepo }),
+    });
+
+    const { token } = jwtService.signPlanToken(userId, {
+      plan: 'nova',
+      status: 'active',
+      currentPeriodEnd: new Date(Date.now() + 30 * DAY_MS),
+    });
+
+    const delRes = await injectRequest(combinedApp, {
+      method: 'DELETE',
+      path: '/v1/auth/account',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(delRes.status).toBe(200);
+
+    const vaultPutAfterDelete = await injectRequest(combinedApp, {
+      method: 'PUT',
+      path: '/api/vault',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'If-None-Match': '*',
+      },
+      body: JSON.stringify({
+        snapshotVersion: 1,
+        ciphertext: 'ZW5jcnlwdGVk',
+        header: {
+          formatVersion: 2,
+          kdf: { alg: 'PBKDF2-SHA256', iterations: 600000, salt: 'c2FsdDEyMzQ1Njc4OTAxMg==' },
+          wrappedDekByPassword: { iv: 'aXYxMjM0NTY3ODkwMTI=', ciphertext: 'd3JhcHBlZA==' },
+          iv: 'aXYxMjM0NTY3ODkwMTI=',
+          compression: 'none',
+        },
+      }),
+    });
+    expect(vaultPutAfterDelete.status).toBe(401);
+    expect(vaultPutAfterDelete.json().code).toBe('ACCOUNT_NOT_FOUND');
   });
 });
