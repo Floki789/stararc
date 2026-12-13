@@ -987,8 +987,10 @@ describe('Headless StarArc Auth & Billing API (/v1/*)', () => {
     const { EmailService } = await import('../services/emailService');
     const prevEnv = process.env.NODE_ENV;
     const prevTransport = process.env.EMAIL_TRANSPORT;
+    const prevDevLogOtp = process.env.DEV_LOG_OTP_CODE;
     process.env.NODE_ENV = 'development';
     process.env.EMAIL_TRANSPORT = 'console';
+    delete process.env.DEV_LOG_OTP_CODE;
 
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -1004,6 +1006,55 @@ describe('Headless StarArc Auth & Billing API (/v1/*)', () => {
         delete process.env.EMAIL_TRANSPORT;
       } else {
         process.env.EMAIL_TRANSPORT = prevTransport;
+      }
+      if (prevDevLogOtp === undefined) {
+        delete process.env.DEV_LOG_OTP_CODE;
+      } else {
+        process.env.DEV_LOG_OTP_CODE = prevDevLogOtp;
+      }
+    }
+  });
+
+  it('logs 6-digit OTP code only in development when DEV_LOG_OTP_CODE=true, never in production', async () => {
+    const { EmailService } = await import('../services/emailService');
+    const prevEnv = process.env.NODE_ENV;
+    const prevTransport = process.env.EMAIL_TRANSPORT;
+    const prevDevLogOtp = process.env.DEV_LOG_OTP_CODE;
+
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      // 1. Development + explicit opt-in -> prints code in terminal
+      process.env.NODE_ENV = 'development';
+      process.env.EMAIL_TRANSPORT = 'console';
+      process.env.DEV_LOG_OTP_CODE = 'true';
+      const devSvc = new EmailService();
+      await devSvc.sendOtpCode('dev@example.com', '246810', 'de');
+      const devLogs = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+      expect(devLogs).toContain('246 810');
+      expect(devLogs).toContain('dev@example.com');
+
+      // 2. Production + flag accidentally set -> must NEVER print code
+      logSpy.mockClear();
+      process.env.NODE_ENV = 'test';
+      const prodGuardSvc = new EmailService();
+      process.env.NODE_ENV = 'production';
+      process.env.DEV_LOG_OTP_CODE = 'true';
+      await prodGuardSvc.sendOtpCode('prod@example.com', '987654', 'de');
+      const prodLogs = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+      expect(prodLogs).not.toContain('987654');
+      expect(prodLogs).not.toContain('987 654');
+    } finally {
+      logSpy.mockRestore();
+      process.env.NODE_ENV = prevEnv;
+      if (prevTransport === undefined) {
+        delete process.env.EMAIL_TRANSPORT;
+      } else {
+        process.env.EMAIL_TRANSPORT = prevTransport;
+      }
+      if (prevDevLogOtp === undefined) {
+        delete process.env.DEV_LOG_OTP_CODE;
+      } else {
+        process.env.DEV_LOG_OTP_CODE = prevDevLogOtp;
       }
     }
   });

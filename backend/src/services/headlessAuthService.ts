@@ -299,8 +299,15 @@ export class HeadlessAuthService {
     const emailCount = parseInt(rateCheck.rows[0]?.email_count ?? '0', 10);
     const ipCount = parseInt(rateCheck.rows[0]?.ip_count ?? '0', 10);
 
+    const logDevOtpSkip = (reason: string) => {
+      if (process.env.NODE_ENV === 'development' && process.env.DEV_LOG_OTP_CODE === 'true') {
+        console.log(`⚠️  [LOCAL DEV] Kein OTP-Code gesendet für ${emailNormalized} (mode=${mode}): ${reason}`);
+      }
+    };
+
     // IP rate limit first (before account existence check)
     if (ipCount >= OTP_MAX_PER_IP_WINDOW) {
+      logDevOtpSkip(`IP-Rate-Limit erreicht (${ipCount}/${OTP_MAX_PER_IP_WINDOW} in ${OTP_RATE_LIMIT_WINDOW_MINUTES} Min)`);
       return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
     }
 
@@ -323,6 +330,7 @@ export class HeadlessAuthService {
         );
         const backupRow = backupMatch.rows[0];
         if (!backupRow) {
+          logDevOtpSkip('Kein bestehendes StarArc-Konto mit dieser E-Mail (im Login-Modus wird kein neuer Account erstellt — nutze Upgrade/Registrieren)');
           return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
         }
         await this.db.query(
@@ -339,6 +347,7 @@ export class HeadlessAuthService {
     }
 
     if (emailCount >= OTP_MAX_PER_EMAIL_WINDOW) {
+      logDevOtpSkip(`E-Mail-Rate-Limit erreicht (${emailCount}/${OTP_MAX_PER_EMAIL_WINDOW} in ${OTP_RATE_LIMIT_WINDOW_MINUTES} Min)`);
       return { ok: true, resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
     }
 

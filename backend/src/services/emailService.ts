@@ -1169,6 +1169,15 @@ export class EmailService {
       const info = await this.transporter.sendMail(mailOptions);
       if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
         console.log(`📧 [LOCAL DEV] OTP email dispatched (locale=${lang})`);
+        if (
+          process.env.NODE_ENV === 'development' &&
+          process.env.DEV_LOG_OTP_CODE === 'true'
+        ) {
+          console.log('┌──────────────────────────────────────────────┐');
+          console.log(`│ 🔐 [LOCAL DEV] Login-Code: ${formattedCode}           │`);
+          console.log(`│    E-Mail: ${email}`);
+          console.log('└──────────────────────────────────────────────┘');
+        }
         const previewUrl = nodemailer.getTestMessageUrl(info);
         if (previewUrl) {
           console.log(`🔗 Ethereal Preview URL: ${previewUrl}`);
