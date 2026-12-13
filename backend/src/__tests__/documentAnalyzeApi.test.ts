@@ -739,4 +739,193 @@ describe('Stateless Document Scanner Proxy (/api/document/*)', () => {
       source: 'eodhd',
     });
   });
+
+  it('enriches positions via ISIN lookup when symbol is missing and name has bank suffixes (e.g. TESLA ORD)', async () => {
+    const fetchMock = jest.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes('/search/US88160R1014')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              Code: 'TL0',
+              Name: 'Tesla Inc',
+              Exchange: 'XETRA',
+              Type: 'Common Stock',
+              Currency: 'EUR',
+              Country: 'Germany',
+              ISIN: 'US88160R1014',
+            },
+            {
+              Code: 'TSLA',
+              Name: 'Tesla Inc',
+              Exchange: 'US',
+              Type: 'Common Stock',
+              Currency: 'USD',
+              Country: 'USA',
+              ISIN: 'US88160R1014',
+            },
+          ],
+        } as unknown as Response;
+      }
+      if (target.includes('/real-time/TSLA.US')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ close: 412.5 }),
+        } as unknown as Response;
+      }
+      if (target.includes('/real-time/TL0.XETRA')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ close: 389.1 }),
+        } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => [] } as unknown as Response;
+    });
+
+    const eodhdService = new EODHDService({
+      apiToken: 'test-eodhd-tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const app = createApp({
+      eodhdService,
+      documentAnalysisService: new DocumentAnalysisService({ eodhdService }),
+    });
+
+    const res = await injectRawRequest(app, {
+      method: 'POST',
+      path: '/api/document/enrich',
+      headers: { 'content-type': 'application/json' },
+      bodyBuffer: Buffer.from(
+        JSON.stringify({
+          positions: [
+            {
+              name: 'TESLA ORD',
+              isin: 'US88160R1014',
+              symbol: '',
+              type: 'stock',
+              currency: 'USD',
+              quantity: 10,
+            },
+          ],
+        }),
+        'utf8'
+      ),
+    });
+
+    expect(res.status).toBe(200);
+    const data = res.json();
+    expect(data.positions[0].hasMultipleCandidates).toBe(true);
+    expect(data.positions[0].eodhdMatch).toMatchObject({
+      found: true,
+      eodhdSymbol: 'TSLA.US',
+      isin: 'US88160R1014',
+      currentPrice: 412.5,
+      currency: 'USD',
+      source: 'eodhd',
+    });
+  });
+
+  it('strips bank statement suffixes on name fallback and handles exchange-qualified symbols like NESN.SW', async () => {
+    const fetchMock = jest.fn(async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes('/search/TESLA%20ORD')) {
+        return { ok: true, status: 200, json: async () => [] } as unknown as Response;
+      }
+      if (target.includes('/search/TESLA')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              Code: 'TSLA',
+              Name: 'Tesla Inc',
+              Exchange: 'US',
+              Type: 'Common Stock',
+              Currency: 'USD',
+              Country: 'USA',
+              ISIN: 'US88160R1014',
+            },
+          ],
+        } as unknown as Response;
+      }
+      if (target.includes('/search/NESN')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              Code: 'NESN',
+              Name: 'Nestle SA',
+              Exchange: 'DE',
+              Type: 'Common Stock',
+              Currency: 'EUR',
+              Country: 'Germany',
+              ISIN: 'CH0038863350',
+            },
+            {
+              Code: 'NESN',
+              Name: 'Nestle SA',
+              Exchange: 'SW',
+              Type: 'Common Stock',
+              Currency: 'CHF',
+              Country: 'Switzerland',
+              ISIN: 'CH0038863350',
+            },
+          ],
+        } as unknown as Response;
+      }
+      if (target.includes('/real-time/TSLA.US')) {
+        return { ok: true, status: 200, json: async () => ({ close: 410 }) } as unknown as Response;
+      }
+      if (target.includes('/real-time/NESN.SW')) {
+        return { ok: true, status: 200, json: async () => ({ close: 89.4 }) } as unknown as Response;
+      }
+      if (target.includes('/real-time/NESN.DE')) {
+        return { ok: true, status: 200, json: async () => ({ close: 92.1 }) } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => [] } as unknown as Response;
+    });
+
+    const eodhdService = new EODHDService({
+      apiToken: 'test-eodhd-tok',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const app = createApp({
+      eodhdService,
+      documentAnalysisService: new DocumentAnalysisService({ eodhdService }),
+    });
+
+    const res = await injectRawRequest(app, {
+      method: 'POST',
+      path: '/api/document/enrich',
+      headers: { 'content-type': 'application/json' },
+      bodyBuffer: Buffer.from(
+        JSON.stringify({
+          positions: [
+            { name: 'TESLA ORD', quantity: 2 },
+            { name: 'NESTLE SA NAMEN', symbol: 'NESN.SW', currency: 'CHF', quantity: 5 },
+          ],
+        }),
+        'utf8'
+      ),
+    });
+
+    expect(res.status).toBe(200);
+    const data = res.json();
+    expect(data.positions[0].eodhdMatch).toMatchObject({
+      found: true,
+      eodhdSymbol: 'TSLA.US',
+      source: 'eodhd',
+    });
+    expect(data.positions[1].eodhdMatch).toMatchObject({
+      found: true,
+      eodhdSymbol: 'NESN.SW',
+      currency: 'CHF',
+      source: 'eodhd',
+    });
+  });
 });

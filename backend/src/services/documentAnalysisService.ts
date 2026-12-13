@@ -540,9 +540,312 @@ Wichtig:
     if (!type) return 'stock';
     const lower = type.toLowerCase();
     if (lower.includes('etf')) return 'etf';
+    if (lower.includes('fund')) return 'fund';
     if (lower.includes('bond') || lower.includes('debt')) return 'bond';
     if (lower.includes('crypto') || lower.includes('currency')) return 'crypto';
     return 'stock';
+  }
+
+  private normalizeIsin(raw?: string | null): string | null {
+    if (!raw || typeof raw !== 'string') return null;
+    const stripped = raw
+      .toUpperCase()
+      .replace(/^ISIN[:\s-]*/i, '')
+      .replace(/[\s-]+/g, '');
+    return /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(stripped) ? stripped : null;
+  }
+
+  private normalizeExchangeHint(raw?: string | null): string | null {
+    if (!raw || typeof raw !== 'string') return null;
+    const upper = raw.trim().toUpperCase();
+    if (!upper) return null;
+    if (['SIX', 'SWX', 'SWISS EXCHANGE', 'ZURICH', 'SW'].includes(upper)) return 'SW';
+    if (['NYSE', 'NASDAQ', 'AMEX', 'ARCA', 'BATS', 'US'].includes(upper)) return 'US';
+    if (['XETRA', 'ETR', 'GER'].includes(upper)) return 'XETRA';
+    if (['LSE', 'LON', 'LONDON'].includes(upper)) return 'LSE';
+    return upper;
+  }
+
+  private exchangesMatch(candidateExchange: string, hintExchange: string): boolean {
+    const a = candidateExchange.trim().toUpperCase();
+    const b = hintExchange.trim().toUpperCase();
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const germanSet = new Set(['DE', 'XETRA', 'F']);
+    if (germanSet.has(a) && germanSet.has(b)) return true;
+    const londonSet = new Set(['L', 'LSE']);
+    if (londonSet.has(a) && londonSet.has(b)) return true;
+    return false;
+  }
+
+  private buildNameSearchQueries(rawName: string): string[] {
+    const trimmed = rawName.trim().replace(/\s+/g, ' ');
+    if (trimmed.length < 2) return [];
+
+    // Strip parenthetical qualifiers like (USD), (ACC), (CHF), (DIST)
+    const withoutParens = trimmed.replace(/\([^)]*\)/g, ' ');
+    // Replace punctuation (keep & and internal hyphens)
+    const normalized = withoutParens
+      .replace(/[,./;:[\]]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const noiseTokens = new Set([
+      // Bank depot share-class / Swiss & German terms
+      'ORD',
+      'ORDINARY',
+      'REG',
+      'REGISTERED',
+      'NAM',
+      'NAMEN',
+      'NAMENSAKTIE',
+      'NAMENSAKTIEN',
+      'INH',
+      'INHABER',
+      'INHABERAKTIE',
+      'AKT',
+      'AKTIE',
+      'AKTIEN',
+      'SHS',
+      'SHARES',
+      'SHARE',
+      'COM',
+      'COMMON',
+      'GS',
+      'GENUSSSCHEIN',
+      'PS',
+      'PARTIZIPATIONSSCHEIN',
+      'BEARER',
+      'NOM',
+      'NOMINATIVE',
+      'ADR',
+      'GDR',
+      'CLASS',
+      'CL',
+      'SER',
+      'SERIES',
+      // Legal forms
+      'AG',
+      'SA',
+      'SE',
+      'NV',
+      'PLC',
+      'INC',
+      'CORP',
+      'CORPORATION',
+      'LTD',
+      'LIMITED',
+      'CO',
+      'COMPANY',
+      'HOLDING',
+      'HOLDINGS',
+      'GROUP',
+      'GRP',
+      'GMBH',
+      'KGAA',
+      'SPA',
+      'AB',
+      'ASA',
+      'OYJ',
+      'KK',
+      // ETF / Fund share-class descriptors
+      'ACC',
+      'ACCUMULATING',
+      'DIST',
+      'DISTRIBUTING',
+      'DIS',
+      'HEDGED',
+      'HDG',
+      'UNHEDGED',
+      'UCITS',
+      'USD',
+      'CHF',
+      'EUR',
+      'GBP',
+      'JPY',
+      'CAD',
+      'AUD',
+    ]);
+
+    const singleLetterClassTokens = new Set(['N', 'I', 'R', 'A', 'B', 'C']);
+
+    const tokens = normalized.split(' ').filter(Boolean);
+    const filteredTokens = tokens.filter((token) => {
+      const upper = token.toUpperCase();
+      if (noiseTokens.has(upper)) return false;
+      if (singleLetterClassTokens.has(upper)) return false;
+      return true;
+    });
+
+    const queries: string[] = [];
+    const seen = new Set<string>();
+    const addQuery = (q: string) => {
+      const clean = q.trim().replace(/\s+/g, ' ');
+      if (clean.length < 2) return;
+      const key = clean.toUpperCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      queries.push(clean);
+    };
+
+    if (filteredTokens.length > 0) {
+      addQuery(filteredTokens.join(' '));
+      if (filteredTokens.length > 3) {
+        addQuery(filteredTokens.slice(0, 3).join(' '));
+      }
+      if (filteredTokens.length > 2) {
+        addQuery(filteredTokens.slice(0, 2).join(' '));
+      }
+      if (filteredTokens.length > 1 && filteredTokens[0] && filteredTokens[0].length >= 4) {
+        addQuery(filteredTokens[0]);
+      }
+    }
+
+    addQuery(normalized);
+    addQuery(trimmed);
+
+    return queries;
+  }
+
+  private async buildCandidatesFromSearchResults(
+    rawMatches: Array<{
+      symbol?: string;
+      code?: string;
+      name?: string;
+      exchange?: string;
+      type?: string;
+      currency?: string;
+      country?: string;
+      isin?: string | null;
+    }>,
+    context?: {
+      isin?: string | null;
+      exchange?: string | null;
+      currency?: string | null;
+    }
+  ): Promise<
+    | EodhdCandidate
+    | {
+        found: true;
+        multipleCandidates: true;
+        candidates: EodhdCandidate[];
+        bestMatch: EodhdCandidate;
+      }
+    | null
+  > {
+    if (!Array.isArray(rawMatches) || rawMatches.length === 0) {
+      return null;
+    }
+
+    const seen = new Set<string>();
+    const uniqueMatches = rawMatches.filter((m) => {
+      const code = String(m.symbol || m.code || '').trim();
+      const ex = String(m.exchange || '').trim();
+      if (!code || !ex) return false;
+      const key = `${code.toUpperCase()}.${ex.toUpperCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    if (uniqueMatches.length === 0) {
+      return null;
+    }
+
+    const exchangePriority = [
+      'US',
+      'LSE',
+      'L',
+      'DE',
+      'XETRA',
+      'SW',
+      'PA',
+      'AS',
+      'TO',
+      'F',
+      'CC',
+    ];
+    const normalizedIsin = this.normalizeIsin(context?.isin);
+    const normalizedExchangeHint = this.normalizeExchangeHint(context?.exchange);
+    const normalizedCurrencyHint = context?.currency?.trim().toUpperCase() || null;
+
+    const computeBasePriority = (m: (typeof uniqueMatches)[number]): number => {
+      const ex = String(m.exchange || '').toUpperCase();
+      const idx = exchangePriority.indexOf(ex);
+      let priority = idx !== -1 ? idx : 999;
+
+      if (normalizedIsin && m.isin && m.isin.toUpperCase() === normalizedIsin) {
+        priority -= 100;
+      }
+      if (normalizedExchangeHint && this.exchangesMatch(ex, normalizedExchangeHint)) {
+        priority -= 200;
+      }
+      if (
+        normalizedCurrencyHint &&
+        m.currency &&
+        m.currency.trim().toUpperCase() === normalizedCurrencyHint
+      ) {
+        priority -= 50;
+      }
+      return priority;
+    };
+
+    // Pre-rank and cap to top 8 listings before fetching live prices
+    const topMatches = [...uniqueMatches]
+      .sort((a, b) => computeBasePriority(a) - computeBasePriority(b))
+      .slice(0, 8);
+
+    const candidateResults = await Promise.all(
+      topMatches.map(async (match): Promise<EodhdCandidate | null> => {
+        const rawCode = String(match.symbol || match.code || '').trim();
+        const exchange = String(match.exchange || '').trim();
+        const fullSymbol = rawCode.includes('.') ? rawCode : `${rawCode}.${exchange}`;
+        const priority = computeBasePriority(match);
+
+        let currentPrice: number | null = null;
+        try {
+          const priceDetails = await this.eodhdService.getRealTimePrice(fullSymbol);
+          currentPrice = this.extractRoundedPrice(priceDetails);
+        } catch {
+          currentPrice = null;
+        }
+
+        const hasPrice = Boolean(currentPrice && currentPrice > 0);
+        return {
+          found: true,
+          eodhdSymbol: fullSymbol,
+          exchange,
+          category: this.mapCategory(match.type),
+          name: match.name || null,
+          currentPrice: hasPrice ? currentPrice : null,
+          currency: match.currency || 'USD',
+          country: match.country || null,
+          isin: match.isin || null,
+          source: 'eodhd',
+          hasPrice,
+          priority,
+          score: hasPrice ? priority : priority + 1000,
+        };
+      })
+    );
+
+    const candidates = candidateResults.filter(
+      (c): c is EodhdCandidate => c !== null
+    );
+    candidates.sort((a, b) => (a.score ?? 9999) - (b.score ?? 9999));
+
+    if (candidates.length > 1 && candidates[0]) {
+      return {
+        found: true,
+        multipleCandidates: true,
+        candidates,
+        bestMatch: candidates[0],
+      };
+    }
+    if (candidates.length === 1 && candidates[0]) {
+      return candidates[0];
+    }
+    return null;
   }
 
   private extractRoundedPrice(priceDetails: any): number | null {
@@ -559,9 +862,14 @@ Wichtig:
   }
 
   async lookupEODHD(
-    _isin?: string | null,
+    isin?: string | null,
     symbol?: string | null,
-    name?: string | null
+    name?: string | null,
+    hints?: {
+      exchange?: string | null;
+      currency?: string | null;
+      type?: string | null;
+    }
   ): Promise<
     | EodhdCandidate
     | EodhdNotFound
@@ -572,36 +880,72 @@ Wichtig:
         bestMatch: EodhdCandidate;
       }
   > {
-    if (!symbol && !name) {
+    const cleanIsin = this.normalizeIsin(isin);
+    const cleanSymbol = typeof symbol === 'string' ? symbol.trim() : '';
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+
+    if (!cleanIsin && !cleanSymbol && !cleanName) {
       return { found: false, source: 'manual' };
     }
 
     try {
-      if (symbol) {
-        const searchVariants = [
-          symbol,
-          `${symbol}-USD`,
-          `${symbol}.USD`,
-          `${symbol}-EUR`,
-          `${symbol}.CC`,
-          `${symbol}.US`,
-          `${symbol}.L`,
-          `${symbol}.DE`,
-          `${symbol}.SW`,
-        ];
+      // TIER 1: ISIN lookup (most reliable identifier on bank depot statements)
+      if (cleanIsin) {
+        try {
+          const isinResults = await this.eodhdService.searchSymbols(cleanIsin);
+          if (Array.isArray(isinResults) && isinResults.length > 0) {
+            const exactIsinMatches = isinResults.filter(
+              (r) => r.isin && r.isin.toUpperCase() === cleanIsin
+            );
+            const matchesToRank =
+              exactIsinMatches.length > 0 ? exactIsinMatches : isinResults;
+            const built = await this.buildCandidatesFromSearchResults(matchesToRank, {
+              isin: cleanIsin,
+              exchange: hints?.exchange ?? null,
+              currency: hints?.currency ?? null,
+            });
+            if (built) {
+              return built;
+            }
+          }
+        } catch {
+          // Fall through to symbol/name lookup
+        }
+      }
+
+      // TIER 2: Symbol lookup (supports both plain tickers like "NESN" and qualified "NESN.SW")
+      if (cleanSymbol) {
+        const dotIdx = cleanSymbol.indexOf('.');
+        const baseSymbol =
+          dotIdx > 0 ? cleanSymbol.slice(0, dotIdx).trim() : cleanSymbol;
+        const symbolExchange =
+          dotIdx > 0 ? cleanSymbol.slice(dotIdx + 1).trim() : null;
+        const effectiveExchangeHint = symbolExchange || hints?.exchange || null;
+
+        const searchVariants = [baseSymbol];
+        if (
+          hints?.type?.toLowerCase() === 'crypto' ||
+          cleanSymbol.toUpperCase().endsWith('.CC')
+        ) {
+          searchVariants.push(`${baseSymbol}-USD`);
+        }
 
         const allMatches: any[] = [];
+        const baseUpper = baseSymbol.toUpperCase();
+        const fullUpper = cleanSymbol.toUpperCase();
+
         for (const variant of searchVariants) {
           try {
             const searchResults = await this.eodhdService.searchSymbols(variant);
             if (Array.isArray(searchResults) && searchResults.length > 0) {
-              const symbolUpper = symbol.toUpperCase();
               const relevant = searchResults.filter((r) => {
                 const resultSymbol = String(r.symbol || '').toUpperCase();
+                const resultFull = `${resultSymbol}.${String(r.exchange || '').toUpperCase()}`;
                 return (
-                  resultSymbol === symbolUpper ||
-                  resultSymbol.startsWith(`${symbolUpper}-`) ||
-                  resultSymbol.startsWith(`${symbolUpper}.`)
+                  resultSymbol === baseUpper ||
+                  resultFull === fullUpper ||
+                  resultSymbol.startsWith(`${baseUpper}-`) ||
+                  resultSymbol.startsWith(`${baseUpper}.`)
                 );
               });
               if (relevant.length > 0) {
@@ -613,67 +957,41 @@ Wichtig:
           }
         }
 
-        if (allMatches.length > 0) {
-          const seen = new Set<string>();
-          const uniqueMatches = allMatches.filter((m) => {
-            const key = `${m.symbol}.${m.exchange}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-
-          const exchangePriority = ['US', 'LSE', 'L', 'DE', 'XETRA', 'SW', 'PA', 'TO'];
-          const candidateResults = await Promise.all(
-            uniqueMatches.map(async (match): Promise<EodhdCandidate | null> => {
-              const fullSymbol = `${match.symbol}.${match.exchange}`;
-              try {
-                const priceDetails = await this.eodhdService.getRealTimePrice(fullSymbol);
-                const currentPrice = this.extractRoundedPrice(priceDetails);
-                const hasPrice = Boolean(currentPrice && currentPrice > 0);
-                const idx = exchangePriority.indexOf(match.exchange);
-                const priority = idx !== -1 ? idx : 999;
-
-                return {
-                  found: true,
-                  eodhdSymbol: fullSymbol,
-                  exchange: match.exchange,
-                  category: this.mapCategory(match.type),
-                  name: match.name || null,
-                  currentPrice: hasPrice ? currentPrice : null,
-                  currency: match.currency || 'USD',
-                  country: match.country || null,
-                  isin: match.isin || null,
-                  source: 'eodhd',
-                  hasPrice,
-                  priority,
-                  score: hasPrice ? priority : priority + 1000,
-                };
-              } catch {
-                return null;
+        // If crypto/fx wasn't detected by type, try -USD once when primary symbol had no hits
+        if (allMatches.length === 0 && !searchVariants.includes(`${baseSymbol}-USD`)) {
+          try {
+            const cryptoResults = await this.eodhdService.searchSymbols(`${baseSymbol}-USD`);
+            if (Array.isArray(cryptoResults) && cryptoResults.length > 0) {
+              const relevant = cryptoResults.filter((r) => {
+                const resultSymbol = String(r.symbol || '').toUpperCase();
+                return (
+                  resultSymbol === baseUpper ||
+                  resultSymbol.startsWith(`${baseUpper}-`) ||
+                  resultSymbol.startsWith(`${baseUpper}.`)
+                );
+              });
+              if (relevant.length > 0) {
+                allMatches.push(...relevant);
               }
-            })
-          );
-
-          const candidates = candidateResults.filter(
-            (c): c is EodhdCandidate => c !== null
-          );
-          candidates.sort((a, b) => (a.score ?? 9999) - (b.score ?? 9999));
-
-          if (candidates.length > 1 && candidates[0]) {
-            return {
-              found: true,
-              multipleCandidates: true,
-              candidates,
-              bestMatch: candidates[0],
-            };
+            }
+          } catch {
+            // Fall through
           }
-          if (candidates.length === 1 && candidates[0]) {
-            return candidates[0];
+        }
+
+        if (allMatches.length > 0) {
+          const built = await this.buildCandidatesFromSearchResults(allMatches, {
+            isin: cleanIsin,
+            exchange: effectiveExchangeHint,
+            currency: hints?.currency ?? null,
+          });
+          if (built) {
+            return built;
           }
         }
 
         try {
-          const result = await this.eodhdService.findBestSymbol(symbol);
+          const result = await this.eodhdService.findBestSymbol(cleanSymbol);
           if (result) {
             const details = await this.eodhdService.getRealTimePrice(result);
             if (details && details.code !== 'error') {
@@ -682,7 +1000,7 @@ Wichtig:
               let fullName: string | null = null;
               let exchange = result.split('.')[1] || 'US';
               let country: string | null = null;
-              let isin: string | null = null;
+              let resolvedIsin: string | null = null;
 
               try {
                 const searchSymbol = result.split('.')[0] || result;
@@ -696,7 +1014,7 @@ Wichtig:
                   if (exactMatch.name) fullName = exactMatch.name;
                   if (exactMatch.exchange) exchange = exactMatch.exchange;
                   if (exactMatch.country) country = exactMatch.country;
-                  if (exactMatch.isin) isin = exactMatch.isin;
+                  if (exactMatch.isin) resolvedIsin = exactMatch.isin;
                 }
               } catch {
                 // Keep defaults
@@ -711,7 +1029,7 @@ Wichtig:
                 currentPrice: this.extractRoundedPrice(details),
                 currency,
                 country,
-                isin,
+                isin: resolvedIsin,
                 source: 'eodhd',
               };
             }
@@ -721,31 +1039,25 @@ Wichtig:
         }
       }
 
-      if (name) {
-        const searchResults = await this.eodhdService.searchSymbols(name);
-        if (searchResults && searchResults.length > 0 && searchResults[0]) {
-          const match = searchResults[0];
-          const fullSymbol = `${match.symbol}.${match.exchange}`;
-          let currentPrice: number | null = null;
+      // TIER 3: Progressive cleaned name lookup (handles "TESLA ORD", "NESTLE N", "ROCHE HOLDING GS", etc.)
+      if (cleanName) {
+        const nameQueries = this.buildNameSearchQueries(cleanName);
+        for (const query of nameQueries) {
           try {
-            const priceDetails = await this.eodhdService.getRealTimePrice(fullSymbol);
-            currentPrice = this.extractRoundedPrice(priceDetails);
+            const searchResults = await this.eodhdService.searchSymbols(query);
+            if (Array.isArray(searchResults) && searchResults.length > 0) {
+              const built = await this.buildCandidatesFromSearchResults(searchResults, {
+                isin: cleanIsin,
+                exchange: hints?.exchange ?? null,
+                currency: hints?.currency ?? null,
+              });
+              if (built) {
+                return built;
+              }
+            }
           } catch {
-            // Optional price
+            // Try next cleaned query
           }
-
-          return {
-            found: true,
-            eodhdSymbol: fullSymbol,
-            exchange: match.exchange,
-            category: this.mapCategory(match.type),
-            name: match.name || null,
-            currentPrice,
-            currency: match.currency || 'USD',
-            country: match.country || null,
-            isin: match.isin || null,
-            source: 'eodhd',
-          };
         }
       }
 
@@ -768,7 +1080,12 @@ Wichtig:
         const matchResult = await this.lookupEODHD(
           position.isin ?? null,
           position.symbol ?? null,
-          searchName
+          searchName,
+          {
+            exchange: position.exchange ?? null,
+            currency: position.currency ?? null,
+            type: position.type ?? null,
+          }
         );
 
         if (
